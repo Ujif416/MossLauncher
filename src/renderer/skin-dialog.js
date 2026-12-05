@@ -35,17 +35,17 @@ export function skinDialog(account) {
     offline ? el('label',{},'MineSkin API-ключ — не сохраняется',apiKey) : null,
     offline ? button('Получить ключ MineSkin',{variant:'ghost',onClick:()=>window.moss.system.openExternal('https://account.mineskin.org/keys')}) : null,
     el('p',{className:'muted'},offline?'PNG будет отправлен на MineSkin и станет доступен по публичной ссылке. Microsoft-аккаунт не требуется.':`Скин изменится в официальном профиле ${account.username} и будет доступен в Minecraft Java Edition.`),
-    el('p',{className:'muted'},offline?'После загрузки скопируйте команду и выполните её на сервере со SkinsRestorer. Без применения команды, в одиночной игре и на серверах без поддержки скинов этот скин не появится.':'SkinsRestorer может переопределять скин на сервере. После загрузки используйте кнопку «SkinsRestorer» у аккаунта.'),status);
+    el('p',{className:'muted'},offline?'После загрузки скопируйте команду и выполните её на сервере с модом Skin Restorer. Без применения команды, в одиночной игре и на серверах без поддержки скинов этот скин не появится.':'Skin Restorer может переопределять скин на сервере. После загрузки используйте кнопку «Skin Restorer» у аккаунта.'),status);
   const dialog=modal({title:'Загрузить скин',subtitle:account.username,body,footer:upload,onClose:()=>{closed=true;}});
   document.body.append(dialog);
 }
 
 export function skinServerDialog(account) {
   const skin=account.skins?.find(s=>s.state==='ACTIVE');
-  let command=`/skin ${account.username}`;
+  let command=`/skin set mojang ${account.username}`;
   try {
     const url=new URL(skin?.url||account.avatar);
-    if(url.hostname==='textures.minecraft.net'&&/^\/texture\/[a-f0-9]+$/i.test(url.pathname))command=`/skin url "https://textures.minecraft.net${url.pathname}" ${skin?.variant?.toLowerCase()==='slim'?'slim':'classic'}`;
+    if(url.hostname==='textures.minecraft.net'&&/^\/texture\/[a-f0-9]+$/i.test(url.pathname))command=`/skin set web ${skin?.variant?.toLowerCase()==='slim'?'slim':'classic'} "https://textures.minecraft.net${url.pathname}"`;
   }catch{}
   if (account.type === 'offline') {
     const saved=account.offlineSkin;
@@ -53,12 +53,12 @@ export function skinServerDialog(account) {
       appState.toast('Сначала загрузите PNG-скин для этого аккаунта.', 'info');
       return;
     }
-    command=`/skin url "${saved.url}" ${saved.variant==='slim'?'slim':'classic'}`;
+    command=`/skin set web ${saved.variant==='slim'?'slim':'classic'} "${saved.url}"`;
   }
-  const field=el('input',{className:'input',value:command,readonly:true,'aria-label':'Команда SkinsRestorer',onClick:e=>e.target.select()});
+  const field=el('input',{className:'input',value:command,readonly:true,'aria-label':'Команда Skin Restorer',onClick:e=>e.target.select()});
   const status=el('p',{className:'muted','aria-live':'polite'});
   const copy=button('Скопировать команду',{variant:'primary',onClick:async()=>{try{await navigator.clipboard.writeText(command);status.textContent='Скопировано. Вставьте команду в чат сервера.';}catch{field.select();status.textContent='Нажмите Ctrl+C, чтобы скопировать команду.';}}});
-  document.body.append(modal({title:'Скин на сервере SkinsRestorer',body:el('div',{className:'col'},
+  document.body.append(modal({title:'Скин на сервере Skin Restorer',body:el('div',{className:'col'},
     el('p',{},'Вставьте эту команду в чат сервера:'),field,
-    el('p',{className:'muted'},'Сервер должен разрешать смену скина и команды /skin. Команда с URL требует разрешения skinsrestorer.command.set.url. Настройки и кэш сервера могут задерживать обновление; при отказе обратитесь к администратору.'),status),footer:copy}));
+    el('p',{className:'muted'},'Сервер должен разрешать смену скина и команды /skin. Настройки и кэш сервера могут задерживать обновление; при отказе обратитесь к администратору.'),status),footer:copy}));
 }

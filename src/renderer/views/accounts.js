@@ -81,7 +81,7 @@ export function accountsView(container) {
           catch (err) { appState.toast(err.message, 'error'); }
           finally { render(); }
         } }) : null,
-        acc.type === 'microsoft' || acc.offlineSkin ? button('SkinsRestorer', { variant: 'ghost', onClick: () => skinServerDialog(acc) }) : null,
+        acc.type === 'microsoft' || acc.offlineSkin ? button('Skin Restorer', { variant: 'ghost', onClick: () => skinServerDialog(acc) }) : null,
         !selected ? button('Выбрать', { variant: 'secondary', onClick: () => window.moss.accounts.select(acc.uuid).then(() => refresh()) }) : null,
         button('', {
           variant: 'ghost',

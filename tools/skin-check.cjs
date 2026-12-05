@@ -76,9 +76,9 @@ app.whenReady().then(async()=>{
  await w.webContents.executeJavaScript(`document.querySelector('.modal select').value='slim';[...document.querySelectorAll('button')].find(b=>b.textContent==='Применить к аккаунту').click()`);
  await new Promise(r=>setTimeout(r,500));
  assert.equal(await w.webContents.executeJavaScript(`document.querySelectorAll('.modal').length`),0);
- await w.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(b=>b.textContent==='SkinsRestorer').click()`);
- assert.equal(await w.webContents.executeJavaScript(`document.querySelector('.modal input').value`),'/skin url "https://textures.minecraft.net/texture/abcdef" slim');
- log('PASS UI head image, file selection, preview, upload IPC and SkinsRestorer command');
+ await w.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Skin Restorer').click()`);
+ assert.equal(await w.webContents.executeJavaScript(`document.querySelector('.modal input').value`),'/skin set web slim "https://textures.minecraft.net/texture/abcdef"');
+ log('PASS UI head image, file selection, preview, upload IPC and Skin Restorer command');
 
  await w.webContents.executeJavaScript("document.querySelectorAll('.scrim').forEach(n=>n.remove())");
  const offline=auth.addOffline('OfflineSkin');
@@ -91,15 +91,15 @@ app.whenReady().then(async()=>{
  assert.ok(await w.webContents.executeJavaScript(`document.querySelector('.modal').textContent.includes('публичной ссылке')`));
  await new Promise(r=>setTimeout(r,600));
  fs.writeFileSync(path.join(root,'build/offline-skin-dialog.png'),(await w.webContents.capturePage()).toPNG());
- await w.webContents.executeJavaScript(`document.querySelector('.modal select').value='slim';[...document.querySelectorAll('button')].find(b=>b.textContent==='Загрузить на MineSkin').click()`);
+ await w.webContents.executeJavaScript(`document.querySelector('.modal select').value='classic';[...document.querySelectorAll('button')].find(b=>b.textContent==='Загрузить на MineSkin').click()`);
  await new Promise(r=>setTimeout(r,500));
- assert.equal(await w.webContents.executeJavaScript(`document.querySelector('.modal input').value`),'/skin url "https://textures.minecraft.net/texture/abcdef" slim');
+ assert.equal(await w.webContents.executeJavaScript(`document.querySelector('.modal input').value`),'/skin set web classic "https://textures.minecraft.net/texture/abcdef"');
  assert.equal(JSON.stringify(auth.listAccounts().find(a=>a.uuid===uuid)),officialBefore);
- assert.equal(JSON.parse(fs.readFileSync(path.join(work,'accounts.json'))).accounts.find(a=>a.uuid===offline.uuid).offlineSkin.variant,'slim');
- assert.equal(auth.addOffline('OfflineSkin').offlineSkin.variant,'slim');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(work,'accounts.json'))).accounts.find(a=>a.uuid===offline.uuid).offlineSkin.variant,'classic');
+ assert.equal(auth.addOffline('OfflineSkin').offlineSkin.variant,'classic');
  activeSkins.publishOfflineSkin=async()=>{throw Error('network unavailable')};
  await assert.rejects(()=>auth.changeSkin(offline.uuid,png,'classic'),/network unavailable/);
- assert.equal(auth.getAccount(offline.uuid).offlineSkin.variant,'slim');
+ assert.equal(auth.getAccount(offline.uuid).offlineSkin.variant,'classic');
  activeSkins.publishOfflineSkin=actualPublisher;
  log('PASS offline UI upload, public-upload notice, command, persistent avatar; failed upload preserves previous skin; Microsoft untouched');
  if(process.argv.includes('--live-offline')){
