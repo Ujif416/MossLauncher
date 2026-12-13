@@ -6,11 +6,35 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { app, shell } = require('electron');
 const net = require('./net');
 const { PATHS, API } = require('../shared/constants');
+const OFFICIAL = 'Ujif416/MossLauncher';
+const MIRROR = 'https://s3.twcstorage.ru/16ea7843-721c-40d2-8233-7e888b857134/launcher/releases/';
+const official = repo => repo?.toLowerCase() === OFFICIAL.toLowerCase();
+
+// GitHub's public release downloads are independent of the REST API quota.
+// Pin downloads to the version in the manifest, even if latest changes later.
+async function publicRelease() {
+  const root = 'https://github.com/' + OFFICIAL + '/releases';
+  const response = await net.request(root + '/latest/download/SHA256SUMS.txt', { timeout: 12000 });
+  if (response.status !== 200 || response.body.length > 8192) throw Error('Нет списка контрольных сумм');
+  const lines = response.body.toString('utf8').trim().split(/\r?\n/);
+  const assets = [];
+  let version;
+  for (const line of lines) {
+    const m = line.match(/^([a-f0-9]{64})\s+\*?(MossLauncher-(Setup|Portable)-(\d+\.\d+\.\d+)-x64\.exe)$/i);
+    if (!m || (version && version !== m[4]) || assets.some(a => a.name.toLowerCase() === m[2].toLowerCase())) {
+      throw Error('Неверный формат списка контрольных сумм');
+    }
+    version = m[4];
+    assets.push({ name:m[2], digest:'sha256:'+m[1], browser_download_url:root+'/download/v'+version+'/'+m[2] });
+  }
+  if (assets.length !== 2) throw Error('Неполный выпуск');
+  assets.push({name:'SHA256SUMS.txt', browser_download_url:root+'/download/v'+version+'/SHA256SUMS.txt'});
+  return { tag_name:'v'+version, html_url:root+'/tag/v'+version, assets };
+}
 
 function normalizeRepo(input) {
   const s = String(input || '').trim();
@@ -70,13 +94,18 @@ async function checkForUpdates(settings = {}) {
   }
 
   const headers = { Accept: 'application/vnd.github+json' };
-  if (settings.githubToken) headers.Authorization = `Bearer ${settings.githubToken}`;
+  if (!official(repo) && settings.githubToken) headers.Authorization = `Bearer ${settings.githubToken}`;
 
   let release;
   try {
     release = await net.fetchJson(`${API.githubApi}/repos/${repo}/releases/latest`, { headers, timeout: 15000 });
   } catch (e) {
-    if (e.status === 404) {
+    if (official(repo)) {
+      try { release = await publicRelease(); }
+      catch {
+        throw Error('Не удалось проверить обновления MossLauncher. Повторите позже или откройте github.com/Ujif416/MossLauncher/releases/latest.');
+      }
+    } else if (e.status === 404) {
       return {
         configured: true,
         repo,
@@ -84,8 +113,7 @@ async function checkForUpdates(settings = {}) {
         updateAvailable: false,
         message: `В репозитории ${repo} пока нет опубликованных релизов.`,
       };
-    }
-    throw e;
+    } else throw e;
   }
 
   const latestVersion = String(release.tag_name || release.name || '').replace(/^v/i, '');
@@ -105,15 +133,10 @@ async function checkForUpdates(settings = {}) {
     releaseName: release.name || `v${latestVersion}`,
     notes: String(release.body || '').trim(),
     publishedAt: release.published_at || null,
-    asset: asset ? { name: asset.name, size: asset.size, url: asset.browser_download_url } : null,
+    asset: asset ? { name: asset.name, size: asset.size, url: asset.browser_download_url,
+      sha256: /^sha256:[a-f0-9]{64}$/i.test(asset.digest) ? asset.digest.slice(7).toLowerCase() : null } : null,
     checksumAsset: checksumAsset ? { name: checksumAsset.name, url: checksumAsset.browser_download_url } : null,
   };
-}
-
-async function sha256File(file) {
-  const h = crypto.createHash('sha256');
-  for await (const chunk of fs.createReadStream(file)) h.update(chunk);
-  return h.digest('hex');
 }
 
 function parseChecksumForFile(text, fileName) {
@@ -142,23 +165,22 @@ async function downloadAndInstall(updateInfo, onProgress = () => {}) {
   const dest = path.join(dir, safeName);
 
   onProgress({ stage: 'download', done: 0, total: updateInfo.asset.size || 0, file: safeName });
-  await net.downloadFile(updateInfo.asset.url, dest, {
+  let expected = updateInfo.asset.sha256;
+  if (!expected && updateInfo.checksumAsset?.url) {
+    const res = await net.request(updateInfo.checksumAsset.url, {timeout:15000});
+    if (res.status === 200) expected = parseChecksumForFile(res.body.toString('utf8'), safeName);
+  }
+  if (!/^[a-f0-9]{64}$/i.test(expected || '')) throw Error('Нет контрольной суммы SHA-256. Установка отменена.');
+  const options = {
+    sha256: expected.toLowerCase(), size: updateInfo.asset.size || null,
     onProgress: (p) => onProgress({ stage: 'download', done: p?.done || 0, total: p?.total || updateInfo.asset.size || 0, file: safeName }),
-  });
-
-  if (updateInfo.checksumAsset?.url) {
-    onProgress({ stage: 'verify', done: 0, total: 1, file: safeName });
-    const res = await net.request(updateInfo.checksumAsset.url, { timeout: 15000 });
-    if (res.status >= 200 && res.status < 300) {
-      const expected = parseChecksumForFile(res.body.toString('utf8'), safeName);
-      if (expected) {
-        const actual = await sha256File(dest);
-        if (actual !== expected) {
-          try { fs.unlinkSync(dest); } catch {}
-          throw new Error('Контрольная сумма SHA-256 загруженного обновления не совпала.');
-        }
-      }
-    }
+  };
+  try {
+    await net.downloadFile(updateInfo.asset.url, dest, options);
+  } catch (error) {
+    if (!official(updateInfo.repo) || !/^\d+\.\d+\.\d+$/.test(updateInfo.latestVersion) ||
+        safeName !== 'MossLauncher-'+(updateInfo.portable?'Portable':'Setup')+'-'+updateInfo.latestVersion+'-x64.exe') throw error;
+    await net.downloadFile(MIRROR+updateInfo.latestVersion+'/'+safeName, dest, options);
   }
 
   onProgress({ stage: 'launching', done: 1, total: 1, file: safeName });
