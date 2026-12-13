@@ -26,6 +26,18 @@ app.whenReady().then(async () => {
   await wait(`!!document.querySelector('.home')`);
   await js(`import('./app-state.js').then(({appState})=>{window.testState=appState;appState.navigateTo('servers')})`);
   await wait(`document.querySelector('.server-card__online')?.textContent.includes('3 / 20')`);
+  if (bundled.servers.some(s => s.id === 'arcanum-machina')) {
+    assert.deepEqual(await js(`[...document.querySelectorAll('.server-card')].map(card => card.dataset.serverId)`), bundled.servers.map(s => s.id));
+    const publisher = load('main/pack-publish');
+    let target;
+    publisher.publish = async opts => { target = opts.serverId; return { unchanged: true, revision: 'fixture' }; };
+    await js(`document.querySelector('.servers .view-head button').click()`);
+    await wait(`!!document.querySelector('select option[value="arcanum-machina"]')`);
+    await js(`document.querySelector('select').value='arcanum-machina'; [...document.querySelectorAll('button')].find(b => b.textContent==='Опубликовать').click()`);
+    await wait(`!document.querySelector('select option[value="arcanum-machina"]') && document.querySelectorAll('.server-card').length===2`);
+    assert.equal(target, 'arcanum-machina');
+    log('PASS both server cards and Arcanum publication target through renderer and IPC');
+  }
   assert.equal(await js(`document.querySelector('.server-card__version').textContent.includes('21.1.266')`), true);
   await sleep(700);
   w.webContents.send(EVENTS.SERVER_STATE, { id: 'create-skybound', state: 'preparing', stage: 'download', done: 0, total: 100, unit: 'bytes' });

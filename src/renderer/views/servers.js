@@ -1,5 +1,5 @@
 import { el, asset, formatBytes, shortDate } from '../ui-utils.js';
-import { button, chip, modal, textInput } from '../ui/components.js';
+import { button, chip, modal, selectInput, textInput } from '../ui/components.js';
 import { appState } from '../app-state.js';
 
 const STAGES = { account: 'Проверка аккаунта', manifest: 'Получение списка файлов', java: 'Подготовка Java 21', runtime: 'Подготовка Minecraft и NeoForge', libraries: 'Загрузка библиотек', natives: 'Подготовка библиотек', assetindex: 'Проверка ресурсов', assets: 'Загрузка ресурсов Minecraft', installer: 'Установка NeoForge', loader: 'Установка NeoForge', extract: 'Распаковка Java', verify: 'Проверка файлов сборки', download: 'Загрузка файлов', apply: 'Применение обновления', ready: 'Сборка готова', launch: 'Запуск Minecraft' };
@@ -9,12 +9,15 @@ export function serversView(container) {
   let disposed = false, polling = false, dialog = null;
   const cards = new Map(), pending = new Map();
   const list = el('div', { className: 'servers__list' });
+  const publishButton = button('Опубликовать обновление сборки', { variant: 'secondary', iconName: 'check-updates', onClick: showPublish });
+  publishButton.disabled = true;
+  let catalogServers = [];
   const notice = el('p', { className: 'servers__notice muted' }, 'Получение каталога серверов…');
   container.append(el('div', { className: 'view__inner servers' },
     el('div', { className: 'view-head' },
       el('h1', {}, 'Серверы'),
       el('p', { className: 'muted' }, 'Выберите сервер — лаунчер подготовит сборку и запустит подключение.'),
-      button('Опубликовать обновление сборки', { variant: 'secondary', iconName: 'check-updates', onClick: showPublish })),
+      publishButton),
     notice, list));
   const unsubscribe = window.moss.events.onServerState(s => {
     pending.set(s.id, s); cards.get(s.id)?.update(s);
@@ -74,10 +77,10 @@ export function serversView(container) {
         cancel.style.visibility = busy ? 'visible' : 'hidden'; cancel.disabled = !!s.cancelling;
         put(cancel, s.state === 'running' ? 'Закрыть игру' : 'Отменить');
         const value = s.total > 0 ? Math.max(0, Math.min(100, Math.floor(100 * (s.done || 0) / s.total))) : null;
-        put(label, s.state === 'running' ? 'Игра запущена' : s.state === 'starting' ? 'Запуск…' : s.state === 'preparing' ? (s.stage === 'download' && value !== null ? `Загрузка ${value}%` : 'Подготовка…') : s.state === 'error' ? 'Повторить' : 'Играть');
+        put(label, s.earlyError ? 'Ошибка запуска' : s.state === 'running' ? 'Игра запущена' : s.state === 'starting' ? 'Запуск…' : s.state === 'preparing' ? (s.stage === 'download' && value !== null ? `Загрузка ${value}%` : 'Подготовка…') : s.state === 'error' ? 'Повторить' : 'Играть');
         put(message, s.cancelling ? s.message : s.state === 'preparing' ? (STAGES[s.stage] || s.message || 'Подготовка сборки') : (s.message || (s.state === 'error' ? 'Не удалось подготовить сборку. Нажмите «Повторить» или откройте «Логи».' : 'Сборка проверяется перед каждым запуском')));
         message.title = s.message || message.textContent;
-        message.classList.toggle('server-card__message--error', s.state === 'error');
+        message.classList.toggle('server-card__message--error', !!s.earlyError || s.state === 'error');
         put(count, s.state === 'preparing' && s.total > 0 ? (s.unit === 'bytes' ? `${formatBytes(s.done || 0)} / ${formatBytes(s.total)}` : `${s.done || 0} / ${s.total}`) : '');
         bar.style.visibility = s.state === 'preparing' || s.state === 'starting' ? 'visible' : 'hidden';
         bar.classList.toggle('server-card__bar--indeterminate', value === null);
@@ -104,9 +107,10 @@ export function serversView(container) {
     const settings = appState.state.settings || {};
     const status = el('p', { className: 'muted' }, 'Готово к публикации.');
     const token = textInput(settings.githubToken || '', { type: 'password', placeholder: 'GitHub Personal Access Token' });
-    const revision = textInput('', { placeholder: 'Например, skybound-2026-11-20.1 (автоматически)' });
+    const revision = textInput('', { placeholder: 'Назначается автоматически' });
+    const target = selectInput(catalogServers[0].id, catalogServers.map(s => ({ value: s.id, label: s.name })));
     const body = el('div', { className: 'col' },
-      el('p', { className: 'muted' }, 'Список модов берётся из папки сервера. Файлы, помеченные как серверные, игрокам не передаются.'),
+      el('label', { className: 'field' }, el('span', { className: 'field__label' }, 'Сборка сервера'), target),
       el('label', { className: 'field' }, el('span', { className: 'field__label' }, 'GitHub-токен'), token),
       el('label', { className: 'field' }, el('span', { className: 'field__label' }, 'Номер выпуска (необязательно)'), revision),
       status);
@@ -128,14 +132,14 @@ export function serversView(container) {
       publish.disabled = true;
       try {
         const result = await window.moss.packs.publish({
+          serverId: target.value,
           token: token.value.trim() || settings.githubToken,
           revision: revision.value.trim() || undefined,
         });
         if (result.unchanged) appState.toast(`Ревизия ${result.revision} уже актуальна`, 'info');
         else appState.toast(`Опубликована ревизия ${result.revision}: файлов ${result.files}, добавлено ${result.added}, обновлено ${result.updated}`, 'success');
         scrim.close();
-        const refreshed = await window.moss.servers.list();
-        put(notice, refreshed.warning || 'Иконка и онлайн обновляются автоматически.');
+        await refreshCards();
       } catch (e) {
         put(status, e.message);
         appState.toast(e.message, 'error');
@@ -232,12 +236,18 @@ export function serversView(container) {
     try { files = await window.moss.servers.mods(server.id); if (!disposed && scrim.isConnected) render(); }
     catch (e) { if (scrim.isConnected) put(content, e.message); }
   }
-  window.moss.servers.list().then(result => {
+  async function refreshCards() {
+    const result = await window.moss.servers.list();
     if (disposed) return;
+    catalogServers = result.servers;
+    publishButton.disabled = !catalogServers.length;
+    cards.clear();
+    list.replaceChildren();
     put(notice, result.warning || 'Иконка и онлайн обновляются автоматически.');
     for (const server of result.servers) { const card = makeCard(server); cards.set(server.id, card); card.update(pending.get(server.id) || server.state); }
     poll();
-  }).catch(e => { if (!disposed) put(notice, e.message); });
+  }
+  refreshCards().catch(e => { if (!disposed) put(notice, e.message); });
   const timer = setInterval(poll, 20000);
   return { unmount() { disposed = true; clearInterval(timer); unsubscribe(); dialog?.remove(); } };
 }

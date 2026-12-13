@@ -49,6 +49,11 @@ function send(event, payload) {
 
 function toast(type, message) { send(EVENTS.TOAST, { type, message }); }
 
+function showStartupError(report) {
+  restoreMainWindow();
+  send(EVENTS.CRASH_REPORT, report);
+}
+
 /**
  * Общий запуск игры для кнопки «Играть» на главной и для сборок.
  * packName привязывает сборку к инстансу версии (см. game-instance.js).
@@ -65,7 +70,10 @@ async function launchVersion(opts = {}) {
   recentGameLines = [];
   lastInstanceDir = path.join(s.gameDir || PATHS.defaultGameDir, 'instances', versionId);
   // fire and forget — resolve immediately so UI isn't blocked until exit
+  const watch = crashAnalyzer.watchStartup(report => showStartupError({ ...report, versionId }));
+  let failure;
   mc.launch(versionId, s, account, (line) => {
+    failure = watch(line);
     pushGameLine(line);
     send(EVENTS.GAME_LOG, { versionId, line });
     if (line.startsWith('[moss] process started')) {
@@ -76,7 +84,7 @@ async function launchVersion(opts = {}) {
     .then(({ code }) => {
       restoreMainWindow();
       send(EVENTS.GAME_STATE, { state: 'exited', versionId, code });
-      if (code !== 0) {
+      if (code !== 0 && !failure) {
         const report = crashAnalyzer.analyzeLogs(recentGameLines, { exitCode: code, instanceDir: lastInstanceDir });
         send(EVENTS.CRASH_REPORT, { ...report, versionId });
       }
@@ -112,7 +120,11 @@ function register(window) {
 
   // Server preparation uses its own state stream and isolated game directories.
   const servers = require('./servers');
+  const identity = require('./identity').createIdentity(path.join(PATHS.userData, 'identity.json'), id => send(EVENTS.ROOTS_CHANGED,id));
+  wrap(IPC.ROOTS_READ, async () => identity.view(await auth.getSelectedAccount()), 'identity');
+  wrap(IPC.ROOTS_UPDATE, async (_e, action) => identity.update(await auth.getSelectedAccount(),action), 'identity');
   servers.configure((type, data) => {
+    if (type === 'earlyFailure') showStartupError(data);
     if (type === 'log') {
       pushGameLine(data.line);
       send(EVENTS.GAME_LOG, data);
@@ -129,7 +141,7 @@ function register(window) {
         recentGameLines = [];
         try { lastInstanceDir = servers.folder(data.id); } catch {}
       }
-      if (data.state === 'running') {
+      if (data.state === 'running' && !data.earlyError) {
         const s = settingsMod.getSettings();
         if (s.keepLauncherOpen === false) lastWindow?.hide();
         else if (s.closeOnLaunch) lastWindow?.minimize();
@@ -137,7 +149,7 @@ function register(window) {
         restoreMainWindow();
       }
     }
-  });
+  }, identity.watch);
   wrap(IPC.LIST_SERVERS, () => servers.list(), 'servers');
   wrap(IPC.SERVER_STATUS, (_e, id) => servers.status(id), 'servers');
   wrap(IPC.PLAY_SERVER, (_e, id) => servers.play(id), 'servers');
@@ -371,6 +383,7 @@ function register(window) {
     const s = settingsMod.getSettings();
     const result = await require('./pack-publish').publish({
       token: opts.token || s.githubToken,
+      serverId: opts.serverId, address: opts.address,
       repo: opts.repo, branch: opts.branch, revision: opts.revision,
       sourceDir: opts.sourceDir, gameDir: s.gameDir,
       onProgress: (p) => send(EVENTS.SYNC_PROGRESS, { scope: 'publish', ...p }),

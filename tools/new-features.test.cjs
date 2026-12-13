@@ -14,9 +14,13 @@ const horizon = require('../src/main/horizon');
 
 test('jvm-presets resolves auto/zgc/g1gc/aikar/custom and recommends safe RAM', () => {
   const auto21Heavy = jvmPresets.resolveJvmFlags({ maxRamMb: 8192, jvmPreset: 'auto' }, 21);
-  assert.equal(auto21Heavy.effectivePreset, 'zgc');
-  assert.ok(auto21Heavy.flags.includes('-XX:+UseZGC'));
-  assert.ok(auto21Heavy.flags.includes('-XX:+ZGenerational'));
+  assert.equal(auto21Heavy.effectivePreset, 'g1gc');
+  assert.ok(auto21Heavy.flags.includes('-XX:+UseG1GC'));
+  const explicit = jvmPresets.resolveJvmFlags({ jvmPreset: 'zgc' }, 21);
+  assert.ok(explicit.flags.includes('-XX:+UseZGC'));
+  assert.ok(explicit.flags.includes('-XX:+ZGenerational'));
+  for (const jvmPreset of ['auto','aikar','zgc','g1gc'])
+    assert.ok(!jvmPresets.resolveJvmFlags({ jvmPreset }, 21).flags.includes('-XX:+AlwaysPreTouch'));
 
   const auto21Light = jvmPresets.resolveJvmFlags({ maxRamMb: 4096, jvmPreset: 'auto' }, 21);
   assert.equal(auto21Light.effectivePreset, 'g1gc');

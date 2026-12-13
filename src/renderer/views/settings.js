@@ -50,7 +50,7 @@ export function settingsView(container) {
   );
 
   const PRESET_FALLBACK = [
-    { id: 'auto', label: 'Авто (рекомендуется)', description: 'Generational ZGC для Java 21+ и 6+ ГБ RAM, иначе сбалансированный G1GC.' },
+    { id: 'auto', label: 'Авто (рекомендуется)', description: 'Сбалансированный G1GC. Для Java 21 можно отдельно выбрать ZGC.' },
     { id: 'g1gc', label: 'G1GC (сбалансированный)', description: 'Надёжный сборщик мусора для любых версий Java и объёмов памяти.' },
     { id: 'zgc', label: 'Generational ZGC (Java 21+)', description: 'Минимальные микрофризы на больших сборках (300+ модов).' },
     { id: 'aikar', label: 'Aikar / тяжёлые сборки', description: 'Агрессивная настройка G1GC с крупными регионами 16M для модпаков.' },

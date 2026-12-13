@@ -75,6 +75,11 @@ const moss = {
     play: (name) => invoke(IPC.PLAY_PACK, name),
     publish: (opts) => invoke(IPC.PUBLISH_PACK, opts),
   },
+  identity: {
+    read: () => invoke(IPC.ROOTS_READ),
+    update: action => invoke(IPC.ROOTS_UPDATE,action),
+    onChange: h => on(EVENTS.ROOTS_CHANGED,h),
+  },
   servers: {
     list: () => invoke(IPC.LIST_SERVERS),
     status: id => invoke(IPC.SERVER_STATUS, id),

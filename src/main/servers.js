@@ -13,7 +13,8 @@ const { PATHS } = require('../shared/constants');
 const tasks = new Map(), states = new Map();
 let emit = () => {};
 let javaInstall = null;
-function configure(callback) { emit = callback; }
+let watchIdentity;
+function configure(callback, observer) { emit = callback; watchIdentity = observer; }
 function dirs(id, s = settings.getSettings()) { return catalog.paths(s.gameDir || PATHS.defaultGameDir, id); }
 function update(id, patch) {
   const next = { id, ...states.get(id), ...patch, updatedAt: Date.now() }; states.set(id, next); emit('state', next); return next;
@@ -112,22 +113,34 @@ async function run(id, controller) {
   signal.throwIfAborted();
   update(id, { state: 'starting', stage: 'launch', done: 0, total: 0, message: 'Запуск Minecraft и подключение к серверу' });
   const address = server.address.host + (server.address.port === 25565 ? '' : ':' + server.address.port);
+  const watch = require('./crash-analyzer').watchStartup(report => {
+    update(id, { state: 'running', earlyError: true, message: report.title + '. Закройте окно ошибки Minecraft.' });
+    emit('earlyFailure', { serverId: id, versionId, ...report });
+  });
+  let failure;
+  let track = watchIdentity?.(id, {uuid:account.uuid,type:account.type});
+  const observeStdout = chunk => {
+    if (typeof track === 'function') {
+      try { track(chunk); } catch { track = null; console.warn('Moss Identity: журнал временно недоступен'); }
+    }
+  };
   const result = await mc.launch(versionId, s, account, line => {
+    failure = watch(line);
     emit('log', { serverId: id, versionId, line });
     if (line.startsWith('[moss] process started')) update(id, { state: 'running', message: 'Minecraft запущен', done: 0, total: 0 });
-  }, { serverId: id, instanceDir: p.game, directConnect: address, signal });
-  update(id, { state: result.code === 0 || signal.aborted ? 'idle' : 'error', message: result.code === 0 || signal.aborted ? 'Игра закрыта' : `Игра завершилась с кодом ${result.code}. Подробности на вкладке «Логи».`, done: 0, total: 0 });
-  if (result.code !== 0 && !signal.aborted) emit('exit', { id, versionId, code: result.code, instanceDir: p.game });
+  }, { serverId: id, instanceDir: p.game, directConnect: address, signal, observeStdout });
+  update(id, { earlyError: false, state: result.code === 0 || signal.aborted ? 'idle' : 'error', message: result.code === 0 || signal.aborted ? 'Игра закрыта' : `Игра завершилась с кодом ${result.code}. Подробности на вкладке «Логи».`, done: 0, total: 0 });
+  if (result.code !== 0 && !signal.aborted && !failure) emit('exit', { id, versionId, code: result.code, instanceDir: p.game });
 }
 function play(id) {
   catalog.get(id);
   if (tasks.has(id)) return { started: false, state: states.get(id) };
   const controller = new AbortController(); tasks.set(id, controller);
-  update(id, { state: 'preparing', stage: 'account', message: 'Проверка аккаунта', done: 0, total: 0, errorCode: null, cancelling: false });
+  update(id, { earlyError: false, state: 'preparing', stage: 'account', message: 'Проверка аккаунта', done: 0, total: 0, errorCode: null, cancelling: false });
   run(id, controller).catch(e => {
     tasks.delete(id);
     const description = require('./errors').describe(e);
-    update(id, { state: controller.signal.aborted ? 'idle' : 'error', message: controller.signal.aborted ? 'Подготовка отменена' : description.message, errorCode: e.code || null, cancelling: false, done: 0, total: 0 });
+    update(id, { earlyError: false, state: controller.signal.aborted ? 'idle' : 'error', message: controller.signal.aborted ? 'Подготовка отменена' : description.message, errorCode: e.code || null, cancelling: false, done: 0, total: 0 });
     if (!controller.signal.aborted) emit('error', { id, ...description });
   }).finally(() => { if (tasks.get(id) === controller) { tasks.delete(id); update(id, { cancelling: false }); } });
   return { started: true };

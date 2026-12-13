@@ -1,17 +1,21 @@
 'use strict';
 
 /**
- * pack-publish.js — публикация клиентской сборки в GitHub из папки сервера.
+ * pack-publish.js — публикация клиентской сборки в GitHub из папки сервера или модпака.
  *
- * Команда пересчитывает sha256 файлов, создаёт новый pack-index.json,
- * обновляет launcher/servers.json и одним push-ом публикует новую ревизию.
- * Авторизация — Personal Access Token из настроек лаунчера.
+ * Поддерживает несколько серверов в едином каталоге launcher/servers.json:
+ * - create-skybound хранит файлы в ветке main (обратная совместимость).
+ * - дополнительные серверы (например, arcanum-machina) хранят дерево pack/ + pack-index.json
+ *   в изолированной ветке pack/<serverId> того же репозитория (переиспользуя общие Git-блобы),
+ *   а в main обновляется только launcher/servers.json.
  */
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { PATHS } = require('../shared/constants');
+const { validateJar } = require('./jar-check');
+const catalogRules = require('./server-catalog');
 
 const API_ROOT = 'https://api.github.com';
 const DEFAULT_REPO = 'Ujif416/Create-Aeronautics-Skybound';
@@ -20,11 +24,50 @@ const ROOTS = new Set(['mods', 'config', 'defaultconfigs', 'kubejs', 'resourcepa
 const CATALOG_FILE = 'launcher/servers.json';
 const INDEX_FILE = 'pack-index.json';
 
+const SERVER_PRESETS = {
+  'create-skybound': {
+    id: 'create-skybound',
+    name: 'Create Skybound',
+    description: 'Create Aeronautics — Skybound. Подготовка сборки и вход на сервер одной кнопкой.',
+    revisionPrefix: 'skybound',
+    minecraft: '1.21.1',
+    loader: { type: 'neoforge', version: '21.1.266' },
+    java: 21,
+  },
+  'arcanum-machina': {
+    id: 'arcanum-machina',
+    name: 'Arcanum & Machina',
+    description: 'Маги против Техников — биомные парящие континенты, раздельные пути Арканы и Механики, воздушные корабли.',
+    revisionPrefix: 'arcanum',
+    minecraft: '1.21.1',
+    loader: { type: 'neoforge', version: '21.1.266' },
+    java: 21,
+  },
+};
+
 function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
-function blobSha(buf) { return crypto.createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf])).digest('hex'); }
-function safeRel(name) {
-  const parts = String(name).replace(/\\/g, '/').split('/');
-  return parts.length > 0 && parts.every(p => p && p !== '.' && p !== '..' && !/[<>:"|?*\x00-\x1f]/.test(p));
+function blobSha(buf) { return crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex'); }
+
+function parseServerAddress(raw, fallback) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) {
+    if (fallback && fallback.host) return { host: fallback.host, port: fallback.port || 25565 };
+    throw new Error('Укажите адрес игрового сервера (например, play.example.ru:25565)');
+  }
+  let host = trimmed;
+  let port = 25565;
+  const colonIdx = trimmed.lastIndexOf(':');
+  if (colonIdx > 0 && /^\d+$/.test(trimmed.slice(colonIdx + 1))) {
+    host = trimmed.slice(0, colonIdx).trim();
+    port = parseInt(trimmed.slice(colonIdx + 1), 10);
+  }
+  if (!/^(?=.{1,253}$)[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(host)) {
+    throw new Error(`Некорректный хост сервера: ${host}`);
+  }
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+    throw new Error(`Некорректный порт сервера: ${port}`);
+  }
+  return { host, port };
 }
 
 async function api(token, method, urlPath, body) {
@@ -44,7 +87,9 @@ async function api(token, method, urlPath, body) {
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
     const message = data && typeof data === 'object' ? (data.message || JSON.stringify(data)) : String(data);
-    throw new Error(`GitHub ${method} ${urlPath}: ${res.status} ${message}`);
+    const err = new Error(`GitHub ${method} ${urlPath}: ${res.status} ${message}`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -54,7 +99,7 @@ function decodeContent(entry) {
   return Buffer.from(entry.content.replace(/\s/g, ''), 'base64');
 }
 
-/** Recursively collect publishable files from the server game directory. */
+/** Recursively collect publishable files from the server game or modpack directory. */
 function collectFiles(root) {
   const out = [];
   const walk = (dir, rel) => {
@@ -63,14 +108,15 @@ function collectFiles(root) {
       const nextRel = rel ? `${rel}/${item.name}` : item.name;
       const full = path.join(dir, item.name);
       if (item.isDirectory()) {
-        if (!rel && ROOTS.has(item.name)) walk(full, nextRel);
+        if (rel || ROOTS.has(item.name)) walk(full, nextRel);
         continue;
       }
-      if (!item.isFile()) continue;
-      if (!safeRel(nextRel) || nextRel.length > 230) throw new Error(`Недопустимый путь файла: ${nextRel}`);
+      if (!rel || !item.isFile()) continue;
+      catalogRules.safePath(nextRel);
+      if (fs.statSync(full).size > 100 * 1024 ** 2) throw new Error(`Файл превышает лимит GitHub 100 МиБ: ${nextRel}`);
       const data = fs.readFileSync(full);
-      if (data.length > 1024 ** 3) throw new Error(`Файл слишком большой: ${nextRel}`);
-      out.push({ path: nextRel, size: data.length, sha256: sha256(data), bytes: data });
+      if (/\.jar$/i.test(nextRel)) validateJar(data, nextRel);
+      out.push({ path: nextRel, size: data.length, sha256: sha256(data), blob: blobSha(data), full });
     }
   };
   walk(root, '');
@@ -81,21 +127,41 @@ function collectFiles(root) {
   return out;
 }
 
-function nextRevision(previous) {
+function nextRevision(previous, serverId = 'create-skybound') {
   const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const prefix = 'skybound-' + date + '.';
-  const m = /^skybound-\d{4}-\d{2}-\d{2}\.(\d+)$/.exec(previous || '');
-  const n = m && previous.startsWith(prefix) ? parseInt(m[1], 10) + 1 : 1;
+  const basePrefix = SERVER_PRESETS[serverId]?.revisionPrefix || serverId;
+  const prefix = basePrefix + '-' + date + '.';
+  const escaped = basePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = new RegExp(`^${escaped}-\\d{4}-\\d{2}-\\d{2}\\.(\\d+)$`).exec(previous || '');
+  const n = m && String(previous).startsWith(prefix) ? parseInt(m[1], 10) + 1 : 1;
   return prefix + n;
+}
+
+function resolveSourceDir(gameDir, serverId, explicitDir) {
+  if (explicitDir) {
+    if (!fs.existsSync(explicitDir)) throw new Error(`Папка сборки не найдена: ${explicitDir}`);
+    return explicitDir;
+  }
+  const candidates = [
+    path.join(gameDir, 'servers', serverId, 'game'),
+    path.join(gameDir, 'modpacks', serverId),
+  ];
+  if (serverId === 'arcanum-machina') candidates.reverse();
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'mods'))) return dir;
+  }
+  throw new Error(`Папка сборки для ${serverId} не найдена (проверены: ${candidates.join(', ')})`);
 }
 
 /**
  * @param {object} opts
  * @param {string} opts.token GitHub PAT (repo scope)
+ * @param {string} [opts.serverId] ID сервера в каталоге (по умолчанию create-skybound)
+ * @param {string} [opts.address] host[:port] для создания/обновления адреса сервера
  * @param {string} [opts.repo] owner/repo
- * @param {string} [opts.branch]
- * @param {string} [opts.sourceDir] папка сервера (game), откуда берём файлы
+ * @param {string} [opts.branch] ветка каталога (main)
+ * @param {string} [opts.sourceDir] папка клиентской сборки
  * @param {string} [opts.revision] явный номер выпуска
  * @param {(p:object)=>void} [opts.onProgress]
  */
@@ -104,23 +170,52 @@ async function publish(opts = {}) {
   if (!token) throw new Error('Укажите GitHub Personal Access Token в настройках');
   const repo = String(opts.repo || DEFAULT_REPO).trim();
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Некорректный GitHub-репозиторий');
-  const branch = String(opts.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  const catalogBranch = String(opts.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  const serverId = String(opts.serverId || 'create-skybound').trim();
+  if (!/^[a-z][a-z0-9-]{0,47}$/.test(serverId)) throw new Error(`Некорректный ID сервера: ${serverId}`);
+
   const progress = opts.onProgress || (() => {});
   const gameDir = opts.gameDir || (require('./settings').getSettings().gameDir || PATHS.defaultGameDir);
-  const sourceDir = opts.sourceDir || path.join(gameDir, 'servers', 'create-skybound', 'game');
-  if (!fs.existsSync(sourceDir)) throw new Error(`Папка сервера не найдена: ${sourceDir}`);
+  const sourceDir = resolveSourceDir(gameDir, serverId, opts.sourceDir);
 
   progress({ stage: 'catalog', message: 'Получение каталога серверов', done: 0, total: 1 });
-  const catalogEntry = await api(token, 'GET', `/repos/${repo}/contents/${CATALOG_FILE}?ref=${encodeURIComponent(branch)}`);
+  const mainRef = await api(token, 'GET', `/repos/${repo}/git/ref/heads/${encodeURIComponent(catalogBranch)}`);
+  const mainSha = mainRef.object.sha;
+  const catalogEntry = await api(token, 'GET', `/repos/${repo}/contents/${CATALOG_FILE}?ref=${mainSha}`);
   const catalogJson = decodeContent(catalogEntry);
   const catalog = JSON.parse(catalogJson.toString('utf8'));
-  const server = (catalog.servers || []).find(s => s.id === 'create-skybound');
-  if (!server) throw new Error('В каталоге нет сервера create-skybound');
+  catalogRules.validateCatalog(catalog);
 
-  progress({ stage: 'files', message: 'Пересчёт контрольных сумм', done: 0, total: 1 });
-  const files = collectFiles(sourceDir);
-  const excluded = new Set((server.pack && server.pack.exclude || []).map(e => e.path));
-  const payload = files.filter(f => !excluded.has(f.path));
+  let server = catalog.servers.find(s => s.id === serverId);
+  if (!server) {
+    const preset = SERVER_PRESETS[serverId];
+    if (!preset) throw new Error(`В каталоге нет сервера ${serverId}`);
+    const addr = parseServerAddress(opts.address, null);
+    server = {
+      id: preset.id,
+      name: preset.name,
+      description: preset.description,
+      address: addr,
+      minecraft: preset.minecraft,
+      loader: { ...preset.loader },
+      java: preset.java,
+      packRevision: '',
+      pack: {
+        repository: repo,
+        commit: '0'.repeat(40),
+        indexSha256: '0'.repeat(64),
+        exclude: [],
+      },
+    };
+    catalog.servers.push(server);
+  } else if (opts.address && String(opts.address).trim()) {
+    server.address = parseServerAddress(opts.address, server.address);
+  }
+
+  progress({ stage: 'files', message: `Пересчёт контрольных сумм (${server.name})`, done: 0, total: 1 });
+  const payload = collectFiles(sourceDir);
+  const sums = new Map(payload.map(f => [f.path, f.sha256]));
+  server.pack.exclude = (server.pack.exclude || []).filter(e => sums.get(e.path) === e.sha256);
 
   const index = {
     name: server.name,
@@ -132,81 +227,199 @@ async function publish(opts = {}) {
   };
   const indexBytes = Buffer.from(JSON.stringify(index, null, 2) + '\n', 'utf8');
   const indexSha = sha256(indexBytes);
+  catalogRules.validateIndex(index, server);
+  const revision = String(opts.revision || nextRevision(server.packRevision, serverId)).trim();
+  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(revision)) throw new Error('Некорректный номер выпуска');
 
   progress({ stage: 'tree', message: 'Сравнение с GitHub', done: 0, total: 1 });
-  const ref = await api(token, 'GET', `/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
-  const baseSha = ref.object.sha;
-  const baseCommit = await api(token, 'GET', `/repos/${repo}/git/commits/${baseSha}`);
-  const tree = await api(token, 'GET', `/repos/${repo}/git/trees/${baseSha}?recursive=1`);
-  const remote = new Map(tree.tree.filter(t => t.type === 'blob' && t.path).map(t => [t.path, t.sha]));
+  const mainCommit = await api(token, 'GET', `/repos/${repo}/git/commits/${mainSha}`);
+  const mainTree = await api(token, 'GET', `/repos/${repo}/git/trees/${mainSha}?recursive=1`);
+  if (mainTree.truncated) throw new Error('GitHub вернул неполное дерево каталога');
 
-  const changes = new Map(); // path -> bytes
+  // Primary server uses catalogBranch directly; additional servers use isolated branch pack/<serverId>.
+  const useSeparatePackBranch = serverId !== 'create-skybound';
+  const packBranch = useSeparatePackBranch ? `pack/${serverId}` : catalogBranch;
+
+  let packBranchExists = !useSeparatePackBranch;
+  let packBaseSha = mainSha;
+  let packBaseCommit = mainCommit;
+  const packRemotePaths = new Map();
+  const knownBlobShas = new Set();
+
+  for (const t of mainTree.tree) {
+    if (t.type === 'blob' && t.sha) {
+      knownBlobShas.add(t.sha);
+      if (!useSeparatePackBranch && t.path) packRemotePaths.set(t.path, t.sha);
+    }
+  }
+
+  if (useSeparatePackBranch) {
+    try {
+      const pRef = await api(token, 'GET', `/repos/${repo}/git/ref/heads/${packBranch}`);
+      packBranchExists = true;
+      packBaseSha = pRef.object.sha;
+      packBaseCommit = await api(token, 'GET', `/repos/${repo}/git/commits/${packBaseSha}`);
+      const pTree = await api(token, 'GET', `/repos/${repo}/git/trees/${packBaseSha}?recursive=1`);
+      if (pTree.truncated) throw new Error('GitHub вернул неполное дерево сборки');
+      for (const t of pTree.tree) {
+        if (t.type === 'blob' && t.sha) {
+          knownBlobShas.add(t.sha);
+          if (t.path) packRemotePaths.set(t.path, t.sha);
+        }
+      }
+    } catch (e) {
+      if (packBranchExists || e.status !== 404) throw e;
+    }
+  }
+
+  const missingBlobs = new Map(); // blobSha -> { label, bytes }
   let added = 0, updated = 0;
+  const desiredEntries = [];
+
   for (const f of payload) {
     const remotePath = 'pack/' + f.path;
-    const sha = blobSha(f.bytes);
-    if (remote.get(remotePath) === sha) continue;
-    changes.set(remotePath, f.bytes);
-    if (remote.has(remotePath)) updated++; else added++;
-  }
-  if (remote.get(INDEX_FILE) !== blobSha(indexBytes)) changes.set(INDEX_FILE, indexBytes);
-
-  const revision = String(opts.revision || nextRevision(server.packRevision)).trim();
-  server.pack.commit = baseSha; // filled with the payload commit SHA after it is created
-  server.pack.indexSha256 = indexSha;
-  server.pack.exclude = (server.pack.exclude || []).filter(e => {
-    const f = files.find(x => x.path === e.path);
-    return f && f.sha256 === e.sha256;
-  });
-  server.packRevision = revision;
-  catalog.catalogRevision = revision;
-  const catalogBytes = Buffer.from(JSON.stringify(catalog, null, 2) + '\n', 'utf8');
-  if (remote.get(CATALOG_FILE) !== blobSha(catalogBytes)) changes.set(CATALOG_FILE, catalogBytes);
-
-  if (!changes.has(INDEX_FILE) && !changes.has(CATALOG_FILE) && !added && !updated) {
-    return { revision, commit: baseSha, added: 0, updated: 0, unchanged: true, files: payload.length };
+    const bSha = f.blob;
+    const prevSha = packRemotePaths.get(remotePath);
+    if (prevSha !== bSha) {
+      if (prevSha) updated++; else added++;
+    }
+    if (!knownBlobShas.has(bSha) && !missingBlobs.has(bSha)) {
+      missingBlobs.set(bSha, { label: remotePath, full: f.full });
+    }
+    desiredEntries.push({ path: remotePath, mode: '100644', type: 'blob', sha: bSha });
   }
 
-  const blobs = [];
-  for (const [p, bytes] of changes) {
-    progress({ stage: 'upload', message: `Загрузка ${p}`, done: blobs.length + 1, total: changes.size });
-    const blob = await api(token, 'POST', `/repos/${repo}/git/blobs`, {
+  // Detect deleted files on pack branch too
+  const desiredPaths = new Set(desiredEntries.map(e => e.path));
+  const retired = [...packRemotePaths.keys()].filter(p => p.startsWith('pack/') && !desiredPaths.has(p));
+  const removed = retired.length;
+
+  const indexBlobSha = blobSha(indexBytes);
+  if (!knownBlobShas.has(indexBlobSha) && !missingBlobs.has(indexBlobSha)) {
+    missingBlobs.set(indexBlobSha, { label: INDEX_FILE, bytes: indexBytes });
+  }
+  desiredEntries.push({ path: INDEX_FILE, mode: '100644', type: 'blob', sha: indexBlobSha });
+
+  const mainCatalogSha = (mainTree.tree.find(t => t.type === 'blob' && t.path === CATALOG_FILE) || {}).sha;
+  const packUnchanged = packBranchExists
+    && added === 0
+    && updated === 0
+    && removed === 0
+    && packRemotePaths.get(INDEX_FILE) === indexBlobSha;
+
+  if (packUnchanged && server.pack.indexSha256 === indexSha && (!opts.revision || revision === server.packRevision)) {
+    const checkCatalogBytes = Buffer.from(JSON.stringify(catalog, null, 2) + '\n', 'utf8');
+    if (blobSha(checkCatalogBytes) === mainCatalogSha) {
+      return { serverId, revision: server.packRevision, commit: server.pack.commit, added: 0, updated: 0, unchanged: true, files: payload.length };
+    }
+  }
+
+  let uploadedCount = 0;
+  for (const [bSha, item] of missingBlobs) {
+    uploadedCount++;
+    progress({ stage: 'upload', message: `Загрузка ${item.label}`, done: uploadedCount, total: missingBlobs.size });
+    const bytes = item.bytes || fs.readFileSync(item.full);
+    if (blobSha(bytes) !== bSha) throw new Error(`Файл изменился во время публикации: ${item.label}`);
+    const created = await api(token, 'POST', `/repos/${repo}/git/blobs`, {
       content: bytes.toString('base64'), encoding: 'base64',
     });
-    blobs.push({ path: p, mode: '100644', type: 'blob', sha: blob.sha });
+    if (created.sha !== bSha) throw new Error(`GitHub вернул неверный хеш: ${item.label}`);
   }
 
-  // Commit A: payload + index. Commit B: catalog pointing at commit A.
-  const payloadBlobs = blobs.filter(b => b.path !== CATALOG_FILE);
-  const payloadTree = await api(token, 'POST', `/repos/${repo}/git/trees`, {
-    base_tree: baseCommit.tree.sha, tree: payloadBlobs,
-  });
-  const payloadCommit = await api(token, 'POST', `/repos/${repo}/git/commits`, {
-    message: `Publish client pack ${revision} [MossLauncher]`,
-    tree: payloadTree.sha,
-    parents: [baseSha],
-  });
-  server.pack.commit = payloadCommit.sha;
+  let payloadCommitSha = packBaseSha;
+
+  if (!packUnchanged) {
+    let payloadTree;
+    if (useSeparatePackBranch) {
+      // Exact standalone tree containing only pack/* and pack-index.json
+      payloadTree = await api(token, 'POST', `/repos/${repo}/git/trees`, {
+        tree: desiredEntries,
+      });
+    } else {
+      // On main, preserve non-pack files (.github, launcher, README, etc.) and remove retired pack/* files
+      const treePatch = [...desiredEntries];
+      for (const existingPath of retired) {
+        treePatch.push({ path: existingPath, mode: '100644', type: 'blob', sha: null });
+      }
+      payloadTree = await api(token, 'POST', `/repos/${repo}/git/trees`, {
+        base_tree: packBaseCommit.tree.sha,
+        tree: treePatch,
+      });
+    }
+
+    const payloadCommit = await api(token, 'POST', `/repos/${repo}/git/commits`, {
+      message: `Publish client pack ${revision} (${serverId}) [MossLauncher]`,
+      tree: payloadTree.sha,
+      parents: [packBaseSha],
+    });
+    payloadCommitSha = payloadCommit.sha;
+
+    if (useSeparatePackBranch) {
+      if (packBranchExists) {
+        await api(token, 'PATCH', `/repos/${repo}/git/refs/heads/${packBranch}`, {
+          sha: payloadCommitSha, force: false,
+        });
+      } else {
+        await api(token, 'POST', `/repos/${repo}/git/refs`, {
+          ref: `refs/heads/${packBranch}`, sha: payloadCommitSha,
+        });
+      }
+    }
+  }
+
+  server.pack.repository = repo;
+  server.pack.commit = payloadCommitSha;
+  server.pack.indexSha256 = indexSha;
+  server.packRevision = revision;
+  catalog.catalogRevision = revision;
+  catalogRules.validateCatalog(catalog);
+
   const finalCatalogBytes = Buffer.from(JSON.stringify(catalog, null, 2) + '\n', 'utf8');
-  const catalogBlob = blobs.find(b => b.path === CATALOG_FILE);
   const finalBlob = await api(token, 'POST', `/repos/${repo}/git/blobs`, {
     content: finalCatalogBytes.toString('base64'), encoding: 'base64',
   });
+
+  const catalogBaseTreeSha = useSeparatePackBranch
+    ? mainCommit.tree.sha
+    : (await api(token, 'GET', `/repos/${repo}/git/commits/${payloadCommitSha}`)).tree.sha;
+  const catalogParentSha = useSeparatePackBranch ? mainSha : payloadCommitSha;
+
   const finalTree = await api(token, 'POST', `/repos/${repo}/git/trees`, {
-    base_tree: payloadTree.sha,
+    base_tree: catalogBaseTreeSha,
     tree: [{ path: CATALOG_FILE, mode: '100644', type: 'blob', sha: finalBlob.sha }],
   });
   const finalCommit = await api(token, 'POST', `/repos/${repo}/git/commits`, {
-    message: `Point server catalog to ${revision} [MossLauncher]`,
+    message: `Point server catalog to ${revision} (${serverId}) [MossLauncher]`,
     tree: finalTree.sha,
-    parents: [payloadCommit.sha],
+    parents: [catalogParentSha],
   });
-  await api(token, 'PATCH', `/repos/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+  await api(token, 'PATCH', `/repos/${repo}/git/refs/heads/${encodeURIComponent(catalogBranch)}`, {
     sha: finalCommit.sha, force: false,
   });
 
   progress({ stage: 'done', message: `Опубликована ревизия ${revision}`, done: 1, total: 1 });
-  return { revision, commit: payloadCommit.sha, catalogCommit: finalCommit.sha, added, updated, unchanged: false, files: payload.length };
+  return {
+    serverId,
+    revision,
+    commit: payloadCommitSha,
+    catalogCommit: finalCommit.sha,
+    added,
+    updated,
+    removed,
+    unchanged: false,
+    files: payload.length,
+  };
 }
 
-module.exports = { publish, collectFiles, sha256, blobSha, DEFAULT_REPO, CATALOG_FILE, INDEX_FILE };
+module.exports = {
+  publish,
+  collectFiles,
+  parseServerAddress,
+  nextRevision,
+  sha256,
+  blobSha,
+  SERVER_PRESETS,
+  DEFAULT_REPO,
+  CATALOG_FILE,
+  INDEX_FILE,
+};

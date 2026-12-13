@@ -525,6 +525,7 @@ async function launch(id, settings, account, onLog = () => {}, options = {}) {
   });
   gameProcesses.set(processKey, proc);
   proc.stdout.on('data', (d) => onLog(d.toString()));
+  if (options.observeStdout) proc.stdout.on('data', options.observeStdout);
   proc.stderr.on('data', (d) => onLog(d.toString()));
   return new Promise((resolve, reject) => {
     proc.on('error', (e) => { gameProcesses.delete(processKey); reject(e); });

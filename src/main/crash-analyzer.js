@@ -80,8 +80,39 @@ function extractModNames(text) {
   return unique(found).slice(0, 6);
 }
 
+function earlyFailure(text, exitCode = null) {
+  const zip = /invalid entry size\b/i.test(text);
+  if (!zip && !/EARLYDISPLAY[^\r\n]{0,80}ERROR DISPLAY|An unexpected IO error occurred trying to setup the game directory/i.test(text)) return null;
+  return {
+    detected: true, severity: 'error', early: true, zip, exitCode, crashFile: null, culprits: [],
+    title: zip ? 'Ошибка чтения ZIP/JAR при запуске Minecraft' : 'NeoForge остановился при запуске',
+    summary: zip ? 'Размер записи архива не совпадает с заголовком. Загрузка игры прервана.' :
+      'NeoForge открыл окно ошибки. Игра не загрузится, даже если процесс ещё работает.',
+    hints: ['Закройте окно ошибки Minecraft. Оно может быть за лаунчером.',
+      zip ? 'Проверьте файлы сборки и обновите повреждённый архив. Увеличение RAM не исправит ошибку.' :
+        'Откройте логи и проверьте строки после ERROR DISPLAY.'],
+  };
+}
+
+// A single diagnostic may span multiple stdout/stderr chunks.
+function watchStartup(notify) {
+  let tail = '', last = null;
+  return chunk => {
+    const text = tail + chunk;
+    tail = text.slice(-256);
+    const report = earlyFailure(text);
+    if (report && (!last || (report.zip && !last.zip))) {
+      last = report;
+      notify(report);
+    }
+    return last;
+  };
+}
+
 function analyzeLogs(input, { exitCode = null, instanceDir = null } = {}) {
   const liveText = Array.isArray(input) ? input.join('\n') : String(input || '');
+  const early = earlyFailure(liveText, exitCode);
+  if (early) return early;
   const crashReport = readLatestCrashReport(instanceDir);
   const fileLog = !liveText.trim() && instanceDir ? readLatestLogTail(instanceDir) : '';
   const combined = [crashReport?.text || '', liveText, fileLog].filter(Boolean).join('\n');
@@ -98,6 +129,9 @@ function analyzeLogs(input, { exitCode = null, instanceDir = null } = {}) {
       crashFile: crashReport?.file || null,
     };
   }
+
+  const fileFailure = earlyFailure(fileLog, exitCode);
+  if (fileFailure) return fileFailure;
 
   // 1. Out of Memory
   if (/java\.lang\.OutOfMemoryError|GC overhead limit exceeded|Java heap space/i.test(combined) || exitCode === -805306369) {
@@ -281,4 +315,4 @@ async function uploadToMclogs(rawText) {
   return { id: data.id, url: data.url, raw: data.raw };
 }
 
-module.exports = { analyzeLogs, sanitizeLog, uploadToMclogs, readLatestCrashReport };
+module.exports = { watchStartup, analyzeLogs, sanitizeLog, uploadToMclogs, readLatestCrashReport };

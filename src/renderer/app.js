@@ -14,6 +14,7 @@ import { modsView } from './views/mods.js';
 import { modpacksView } from './views/modpacks.js';
 import { serversView } from './views/servers.js';
 import { startGreetings } from './greetings.js';
+import { identityView } from './views/identity.js';
 import { accountsView } from './views/accounts.js';
 import { settingsView } from './views/settings.js';
 import { logsView } from './views/logs.js';
@@ -28,6 +29,7 @@ const VIEWS = {
   servers: serversView,
   horizon: horizonView,
   screenshots: screenshotsView,
+  identity: identityView,
   accounts: accountsView,
   settings: settingsView,
   logs: logsView,
@@ -35,6 +37,7 @@ const VIEWS = {
 
 const NAV = [
   { id: 'home', icon: 'home', title: 'Главная' },
+  { id: 'identity', icon: 'leaf', title: 'Профиль' },
   { id: 'versions', icon: 'instances', title: 'Версии' },
   { id: 'mods', icon: 'mods', title: 'Моды' },
   { id: 'modpacks', icon: 'archive', title: 'Сборки' },
@@ -203,7 +206,7 @@ function subscribeToMain() {
   window.moss.events.onCrashReport((report) => {
     appState.update({ crashReport: report });
     if (report?.detected) {
-      appState.toast(report.title, 'error', 'Диагностика краша', 7000);
+      appState.toast(report.early ? report.summary : report.title, 'error', 'Диагностика краша', 7000);
     }
   });
 }

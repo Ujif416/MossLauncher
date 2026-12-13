@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogRevision": "2026-11-19.1",
+  "catalogRevision": "arcanum-1.1.19",
   "servers": [
     {
       "id": "create-skybound",
@@ -16,11 +16,11 @@
         "version": "21.1.266"
       },
       "java": 21,
-      "packRevision": "skybound-2026-11-19.1",
+      "packRevision": "auto-6e61a0f8ab3df7f3",
       "pack": {
         "repository": "Ujif416/Create-Aeronautics-Skybound",
-        "commit": "5e3f87a2c8f2ba535e2196fcec884115d1a9c4fd",
-        "indexSha256": "349616a17deca05934cfe3c2a4618631fb77f416cb44a23616c861c966983bca",
+        "commit": "6e61a0f8ab3df7f372b5c7092acaf54a6df0f12c",
+        "indexSha256": "508d2028c135701accb2b0d03e03e583f53317f23c870f534d0fdae0fa4640ee",
         "exclude": [
           {
             "path": "mods/balm-neoforge-1.21.1-21.0.63.jar",
@@ -31,6 +31,28 @@
             "sha256": "b7bde1aba44206c93dc5bfd8ce951b6e67b0a4bced7ecf2e74b9a68f74a08e31"
           }
         ]
+      }
+    },
+    {
+      "id": "arcanum-machina",
+      "name": "Arcanum & Machina",
+      "description": "Маги против Техников — биомные парящие континенты, раздельные пути Арканы и Механики, воздушные корабли.",
+      "address": {
+        "host": "nightfall.vanilla.men",
+        "port": 25565
+      },
+      "minecraft": "1.21.1",
+      "loader": {
+        "type": "neoforge",
+        "version": "21.1.268"
+      },
+      "java": 21,
+      "packRevision": "arcanum-1.1.19",
+      "pack": {
+        "repository": "Ujif416/Create-Aeronautics-Skybound",
+        "commit": "8bb569c44a73ee6e3532af6d57f00c26d45e9c95",
+        "indexSha256": "76953ad118fa3292d04fd11d4ee76f1280f0e74cf6f6ec16ec3028de62a78553",
+        "exclude": []
       }
     }
   ]

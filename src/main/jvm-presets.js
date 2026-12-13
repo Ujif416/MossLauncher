@@ -29,7 +29,6 @@ const G1GC_BALANCED = [
 const ZGC_GENERATIONAL = [
   '-XX:+UseZGC',
   '-XX:+ZGenerational',
-  '-XX:+AlwaysPreTouch',
   '-XX:+DisableExplicitGC',
   '-XX:+PerfDisableSharedMem',
   '-Dfile.encoding=UTF-8',
@@ -41,7 +40,6 @@ const AIKAR_HEAVY = [
   '-XX:MaxGCPauseMillis=130',
   '-XX:+UnlockExperimentalVMOptions',
   '-XX:+DisableExplicitGC',
-  '-XX:+AlwaysPreTouch',
   '-XX:G1NewSizePercent=28',
   '-XX:G1MaxNewSizePercent=50',
   '-XX:G1HeapRegionSize=16M',
@@ -60,7 +58,7 @@ const JVM_PRESETS = {
   auto: {
     id: 'auto',
     label: 'Авто (рекомендуется)',
-    description: 'Generational ZGC для Java 21+ и 6+ ГБ RAM, иначе сбалансированный G1GC.',
+    description: 'Сбалансированный G1GC. Для Java 21 можно отдельно выбрать ZGC.',
   },
   g1gc: {
     id: 'g1gc',
@@ -120,13 +118,8 @@ function resolveJvmFlags(settings = {}, javaMajor = 21) {
   } else if (preset === 'aikar') {
     gcFlags = AIKAR_HEAVY;
   } else if (preset === 'auto') {
-    if (major >= 21 && ram >= 6144) {
-      gcFlags = ZGC_GENERATIONAL;
-      effectivePreset = 'zgc';
-    } else {
-      gcFlags = G1GC_BALANCED;
-      effectivePreset = 'g1gc';
-    }
+    gcFlags = G1GC_BALANCED;
+    effectivePreset = 'g1gc';
   } else {
     gcFlags = G1GC_BALANCED;
   }
