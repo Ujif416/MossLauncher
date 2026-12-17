@@ -25,6 +25,47 @@ export function serversView(container) {
   });
 
   function makeCard(server) {
+    let route = server.route;
+    let generation = 0;
+    let saving = false;
+    let busy = false;
+    const formatAddress = ({ host, port }) => port === 25565 ? host : host + ':' + port;
+    const address = el('span', {}, formatAddress(server.address));
+    // A regional default should appear only once in the list.
+    const defaultRegion = ['msk', 'pl'].find(key => server.routes?.[key]
+      && formatAddress(server.routes[key]) === formatAddress(server.routes.auto));
+    if (route === 'auto' && defaultRegion) route = defaultRegion;
+    const selector = selectInput(route, [
+      ...defaultRegion ? [] : [{ value: 'auto', label: 'По умолчанию' }],
+      { value: 'msk', label: 'Москва' },
+      { value: 'pl', label: 'Варшава' },
+    ], { className: 'server-card__route', onChange: changeRoute });
+    const routeField = server.routes?.msk
+      ? el('label', { className: 'server-card__route-field' }, 'Подключение', selector)
+      : null;
+    async function changeRoute() {
+      const next = selector.value;
+      if (saving || busy || !server.routes[next]) return;
+      saving = true;
+      selector.disabled = play.disabled = true;
+      generation++;
+      try {
+        const patch = { ['serverRoute.' + server.id]: next };
+        await window.moss.settings.set(patch);
+        appState.update({ settings: { ...appState.state.settings, ...patch } });
+        route = next;
+        put(address, formatAddress(server.routes[route]));
+        put(online, 'Проверка статуса…');
+        online.classList.remove('server-card__online--up');
+      } catch (error) {
+        selector.value = route;
+        appState.toast(error.message, 'error');
+      } finally {
+        saving = false;
+        selector.disabled = play.disabled = busy;
+        if (!disposed) cards.get(server.id)?.refreshStatus();
+      }
+    }
     const image = el('img', { className: 'server-card__icon', src: asset('placeholders', 'server.png'), alt: '' });
     const online = el('div', { className: 'server-card__online' }, 'Проверка статуса…');
     const label = el('span', {}, 'Играть');
@@ -59,7 +100,7 @@ export function serversView(container) {
         el('div', { className: 'server-card__body' }, el('h2', {}, server.name), el('p', { className: 'muted' }, server.description),
           el('p', { className: 'server-card__version' }, `Minecraft ${server.minecraft} · NeoForge ${server.loader.version}`),
           revisionEl), online),
-      el('div', { className: 'server-card__address muted' }, server.address.host + (server.address.port === 25565 ? '' : ':' + server.address.port)),
+      el('div', { className: 'server-card__address muted' }, address, routeField),
       progress,
       el('div', { className: 'server-card__actions' },
         button('Моды', { variant: 'secondary', onClick: () => showMods(server) }),
@@ -72,8 +113,8 @@ export function serversView(container) {
     return {
       update(s) {
         if (s.updatedAt && s.updatedAt < lastTime) return; lastTime = s.updatedAt || lastTime;
-        const busy = ['preparing', 'starting', 'running'].includes(s.state);
-        play.disabled = busy || !!s.cancelling;
+        busy = ['preparing', 'starting', 'running'].includes(s.state) || !!s.cancelling;
+        selector.disabled = play.disabled = busy || saving;
         cancel.style.visibility = busy ? 'visible' : 'hidden'; cancel.disabled = !!s.cancelling;
         put(cancel, s.state === 'running' ? 'Закрыть игру' : 'Отменить');
         const value = s.total > 0 ? Math.max(0, Math.min(100, Math.floor(100 * (s.done || 0) / s.total))) : null;
@@ -87,8 +128,13 @@ export function serversView(container) {
         if (value === null) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', String(value));
         fill.style.width = value === null ? '32%' : `${value}%`;
       },
-      status(s) {
-        put(online, s.state === 'online' ? `Онлайн · ${s.playersOnline ?? '—'} / ${s.playersMax ?? '—'}` : 'Статус недоступен');
+      async refreshStatus() {
+        if (saving) return;
+        const request = ++generation;
+        const s = await window.moss.servers.status(server.id).catch(() => ({ state: 'unknown' }));
+        if (disposed || generation !== request) return;
+        const latency = Number.isFinite(s.latencyMs) ? ` · ${s.latencyMs} мс` : '';
+        put(online, s.state === 'online' ? `Онлайн · ${s.playersOnline ?? '—'} / ${s.playersMax ?? '—'}${latency}` : 'Статус недоступен');
         online.classList.toggle('server-card__online--up', s.state === 'online');
         online.title = s.state === 'online' ? 'Сервер ответил на запрос статуса' : 'Сервер может быть доступен для входа. Попробуйте «Играть».';
         const src = s.favicon || asset('placeholders', 'server.png');
@@ -98,10 +144,8 @@ export function serversView(container) {
   }
   async function poll() {
     if (disposed || polling) return; polling = true;
-    try { await Promise.all([...cards].map(async ([id, card]) => {
-      try { const s = await window.moss.servers.status(id); if (!disposed) card.status(s); }
-      catch { if (!disposed) card.status({ state: 'unknown' }); }
-    })); } finally { polling = false; }
+    try { await Promise.all([...cards.values()].map(card => card.refreshStatus())); }
+    finally { polling = false; }
   }
   async function showPublish() {
     const settings = appState.state.settings || {};

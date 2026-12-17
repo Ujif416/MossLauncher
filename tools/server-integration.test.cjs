@@ -7,6 +7,61 @@ const sync = require('../src/main/server-sync');
 const remote = require('../src/main/server-download');
 const { ping, iconData } = require('../src/main/server-status');
 const server = catalog.get('create-skybound');
+const { endpoints, selectedRoute } = require('../src/main/server-routes');
+
+test('Millida routes are isolated by server and support custom domains and rollback', () => {
+  const settings = { ['serverRoute.' + server.id]: 'msk' };
+  const migrated = { ...server, millidaHost: 'world.millida.host' };
+  assert.equal(selectedRoute(migrated, settings).address.host, 'world.msk.millida.host');
+  assert.equal(selectedRoute({ ...migrated, id: 'other' }, settings).address, server.address);
+  assert.equal(selectedRoute(server, settings).address, server.address);
+  assert.throws(() => catalog.validateCatalog({ schemaVersion: 1, servers: [
+    { ...server, millidaHost: 'world.millida.host.example.com' },
+  ] }));
+});
+
+test('SRV uses priority and weight, falls back without records and skips IPs and custom ports', async () => {
+  const address = { host: 'game.example', port: 25565 };
+  let calls = 0;
+  const dns = { resolveSrv: async name => {
+    calls++;
+    assert.equal(name, '_minecraft._tcp.game.example');
+    return [
+      { name: 'last.example.', priority: 2, weight: 10, port: 3 },
+      { name: 'second.example', priority: 1, weight: 1, port: 2 },
+      { name: 'first.example', priority: 1, weight: 9, port: 1 },
+    ];
+  } };
+  const targets = await endpoints(address, dns, () => 0.5);
+  assert.deepEqual(targets.map(r => r.port), [1, 2, 3]);
+  assert.equal(targets[2].host, 'last.example');
+  for (const direct of [{ ...address, port: 25566 }, { ...address, host: '127.0.0.1' }]) {
+    assert.deepEqual(await endpoints(direct, dns), [direct]);
+  }
+  assert.equal(calls, 1);
+  assert.deepEqual(await endpoints(address, { resolveSrv: async () => [] }), [address]);
+  assert.deepEqual(await endpoints(address, { resolveSrv: async () => { throw Error('ENODATA'); } }), [address]);
+});
+
+test('status connects to the SRV port while sending the original Millida hostname', async t => {
+  const { Resolver } = require('node:dns').promises;
+  const host = 'fixture.pl.millida.host';
+  let handshake;
+  const tcp = net.createServer(socket => socket.once('data', data => {
+    handshake = data;
+    const body = Buffer.from('{"players":{"online":7,"max":20}}');
+    socket.end(Buffer.concat([Buffer.from([body.length + 2, 0, body.length]), body]));
+  }));
+  await new Promise(resolve => tcp.listen(0, '127.0.0.1', resolve));
+  t.after(() => tcp.close());
+  t.mock.method(Resolver.prototype, 'resolveSrv', async name => {
+    assert.equal(name, '_minecraft._tcp.' + host);
+    return [{ name: '127.0.0.1', port: tcp.address().port, priority: 0, weight: 0 }];
+  });
+  const result = await require('../src/main/server-status').status({ address: { host, port: 25565 } });
+  assert.equal(result.playersOnline, 7);
+  assert.ok(handshake.includes(Buffer.from(host)));
+});
 function fixture(t) { const p = fs.mkdtempSync(path.join(os.tmpdir(), 'moss-server-')); t.after(() => fs.rmSync(p, { recursive: true, force: true })); return catalog.paths(p, server.id); }
 function file(name, body) { return { path: name, size: Buffer.byteLength(body), sha256: catalog.hash(Buffer.from(body)) }; }
 function downloader(bodies, calls) { return async (_url, dest, f, opts) => { opts.signal?.throwIfAborted(); calls.push(f.path); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, bodies[f.path]); opts.onBytes(f.size); }; }

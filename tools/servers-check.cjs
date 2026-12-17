@@ -14,6 +14,7 @@ app.whenReady().then(async () => {
   const { EVENTS } = load('shared/constants');
   load('main/settings').setSettings({ gameDir: path.join(fixture, 'game') });
   const catalog = load('main/server-catalog'), bundled = load('shared/server-catalog.json');
+  bundled.servers[0].millidaHost = 'fixture.millida.host';
   catalog.refresh = async () => ({ catalog: bundled, warning: '' });
   const servers = load('main/servers');
   servers.status = async () => ({ state: 'online', playersOnline: 3, playersMax: 20 });
@@ -26,14 +27,35 @@ app.whenReady().then(async () => {
   await wait(`!!document.querySelector('.home')`);
   await js(`import('./app-state.js').then(({appState})=>{window.testState=appState;appState.navigateTo('servers')})`);
   await wait(`document.querySelector('.server-card__online')?.textContent.includes('3 / 20')`);
+  for (const route of ['msk', 'pl']) {
+    await js(`{
+      const choice = document.querySelector('.server-card__route');
+      choice.value = '${route}';
+      choice.dispatchEvent(new Event('change'));
+    }`);
+    await wait(`document.querySelector('.server-card__address').textContent.includes('fixture.${route}.millida.host')`);
+    assert.equal(load('main/settings').getSettings()['serverRoute.create-skybound'], route);
+  }
+  log('PASS Moscow and Warsaw selection in server card and saved preferences');
   if (bundled.servers.some(s => s.id === 'arcanum-machina')) {
+    const card = 'document.querySelector(\'.server-card[data-server-id="arcanum-machina"]\')';
+    const region = card + '.querySelector(".server-card__route")';
+    assert.deepEqual(await js(`[...${region}.options].map(o => o.textContent)`), ['Москва', 'Варшава']);
+    assert.equal(await js(`${region}.value`), 'msk');
+    for (const key of ['pl', 'msk']) {
+      await js(`${region}.value='${key}'; ${region}.dispatchEvent(new Event('change'))`);
+      await wait(`${card}.querySelector('.server-card__address').textContent.includes('arcanumandmachina.${key}.millida.host')`);
+      assert.equal(load('main/settings').getSettings()['serverRoute.arcanum-machina'], key);
+      assert.equal(load('main/settings').getSettings()['serverRoute.create-skybound'], 'pl');
+    }
+    log('PASS Arcanum default Moscow, Warsaw, Moscow and separate settings');
     assert.deepEqual(await js(`[...document.querySelectorAll('.server-card')].map(card => card.dataset.serverId)`), bundled.servers.map(s => s.id));
     const publisher = load('main/pack-publish');
     let target;
     publisher.publish = async opts => { target = opts.serverId; return { unchanged: true, revision: 'fixture' }; };
     await js(`document.querySelector('.servers .view-head button').click()`);
     await wait(`!!document.querySelector('select option[value="arcanum-machina"]')`);
-    await js(`document.querySelector('select').value='arcanum-machina'; [...document.querySelectorAll('button')].find(b => b.textContent==='Опубликовать').click()`);
+    await js(`document.querySelector('select option[value="arcanum-machina"]').parentElement.value='arcanum-machina'; [...document.querySelectorAll('button')].find(b => b.textContent==='Опубликовать').click()`);
     await wait(`!document.querySelector('select option[value="arcanum-machina"]') && document.querySelectorAll('.server-card').length===2`);
     assert.equal(target, 'arcanum-machina');
     log('PASS both server cards and Arcanum publication target through renderer and IPC');

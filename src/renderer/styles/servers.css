@@ -10,7 +10,9 @@
 .server-card__version { color: var(--accent); font-size: 13px; }
 .server-card__online { width: 170px; flex: 0 0 170px; text-align: right; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .server-card__online--up { color: var(--accent); }
-.server-card__address { margin: 18px 0 4px; }
+.server-card__address { margin: 18px 0 4px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; overflow-wrap: anywhere; }
+.server-card__route-field { display: flex; align-items: center; gap: 10px; }
+.server-card__route { width: 140px; }
 .server-card__progress { height: 74px; padding-top: 12px; }
 .server-card__progress-head { display: flex; gap: 16px; align-items: center; height: 26px; }
 .server-card__message { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }

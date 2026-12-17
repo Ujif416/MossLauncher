@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const remote = require('./server-download');
+const { millida } = require('./server-routes');
 const bundled = require('../shared/server-catalog.json');
 const REPOSITORY = 'Ujif416/Create-Aeronautics-Skybound';
 const CATALOG_URL = `https://raw.githubusercontent.com/${REPOSITORY}/main/launcher/servers.json`;
@@ -28,6 +29,9 @@ function validateCatalog(data) {
     check(typeof s.description === 'string' && s.description.length <= 600, 'Некорректное описание сервера');
     check(typeof s.address?.host === 'string' && /^(?=.{1,253}$)[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(s.address.host), 'Некорректный адрес сервера');
     check(Number.isInteger(s.address.port) && s.address.port > 0 && s.address.port <= 65535, 'Некорректный порт');
+    if (s.millidaHost !== undefined) {
+      check(typeof s.millidaHost === 'string' && millida.test(s.millidaHost), 'Некорректный адрес Millida');
+    }
     // This catalog currently supports the tested Minecraft 1.21.1 / NeoForge runtime.
     check(s.minecraft === '1.21.1' && s.loader?.type === 'neoforge' && /^21\.1\.\d+$/.test(s.loader.version) && s.java === 21, 'Неподдерживаемая версия игры или загрузчика в каталоге');
     check(s.pack?.repository === REPOSITORY && /^[a-f0-9]{40}$/.test(s.pack.commit) && /^[a-f0-9]{64}$/.test(s.pack.indexSha256), 'Некорректный источник сборки');

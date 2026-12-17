@@ -1,6 +1,6 @@
 {
   "name": "mosslauncher",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "description": "Modern Minecraft Java Edition launcher with Microsoft auth, mod management, and modpack sync",
   "main": "src/main/index.js",
   "scripts": {

@@ -12,15 +12,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
+const { collectFiles, sha256, blobSha } = require('./pack-files');
 const { PATHS } = require('../shared/constants');
-const { validateJar } = require('./jar-check');
 const catalogRules = require('./server-catalog');
 
 const API_ROOT = 'https://api.github.com';
 const DEFAULT_REPO = 'Ujif416/Create-Aeronautics-Skybound';
 const DEFAULT_BRANCH = 'main';
-const ROOTS = new Set(['mods', 'config', 'defaultconfigs', 'kubejs', 'resourcepacks', 'shaderpacks']);
 const CATALOG_FILE = 'launcher/servers.json';
 const INDEX_FILE = 'pack-index.json';
 
@@ -44,9 +42,6 @@ const SERVER_PRESETS = {
     java: 21,
   },
 };
-
-function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
-function blobSha(buf) { return crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex'); }
 
 function parseServerAddress(raw, fallback) {
   const trimmed = String(raw || '').trim();
@@ -100,33 +95,6 @@ function decodeContent(entry) {
 }
 
 /** Recursively collect publishable files from the server game or modpack directory. */
-function collectFiles(root) {
-  const out = [];
-  const walk = (dir, rel) => {
-    const items = fs.readdirSync(dir, { withFileTypes: true });
-    for (const item of items) {
-      const nextRel = rel ? `${rel}/${item.name}` : item.name;
-      const full = path.join(dir, item.name);
-      if (item.isDirectory()) {
-        if (rel || ROOTS.has(item.name)) walk(full, nextRel);
-        continue;
-      }
-      if (!rel || !item.isFile()) continue;
-      catalogRules.safePath(nextRel);
-      if (fs.statSync(full).size > 100 * 1024 ** 2) throw new Error(`Файл превышает лимит GitHub 100 МиБ: ${nextRel}`);
-      const data = fs.readFileSync(full);
-      if (/\.jar$/i.test(nextRel)) validateJar(data, nextRel);
-      out.push({ path: nextRel, size: data.length, sha256: sha256(data), blob: blobSha(data), full });
-    }
-  };
-  walk(root, '');
-  out.sort((a, b) => a.path.localeCompare(b.path));
-  if (!out.length || out.length > 20000 || out.reduce((n, f) => n + f.size, 0) > 20 * 1024 ** 3) {
-    throw new Error('Некорректный размер клиентской сборки');
-  }
-  return out;
-}
-
 function nextRevision(previous, serverId = 'create-skybound') {
   const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;

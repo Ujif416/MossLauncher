@@ -1,5 +1,6 @@
 'use strict';
 const net = require('net');
+const { endpoints } = require('./server-routes');
 const cache = new Map();
 const pending = new Map();
 function varInt(n) {
@@ -22,7 +23,7 @@ function iconData(value) {
   if (bytes.length < 24 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || bytes.readUInt32BE(16) !== 64 || bytes.readUInt32BE(20) !== 64) return null;
   return value;
 }
-function ping({ host, port }, timeout = 4000) {
+function ping({ host, port }, timeout = 4000, virtualHost = host) {
   return new Promise(resolve => {
     const started = Date.now(); let buffer = Buffer.alloc(0), settled = false;
     const socket = net.createConnection({ host, port });
@@ -34,7 +35,7 @@ function ping({ host, port }, timeout = 4000) {
     socket.on('error', () => finish({ state: 'unknown', message: 'Статус недоступен' }));
     socket.on('end', () => finish({ state: 'unknown', message: 'Соединение закрыто без статуса' }));
     socket.on('connect', () => {
-      const hostBytes = Buffer.from(host); const portBytes = Buffer.alloc(2); portBytes.writeUInt16BE(port);
+      const hostBytes = Buffer.from(virtualHost); const portBytes = Buffer.alloc(2); portBytes.writeUInt16BE(port);
       const packet = Buffer.concat([varInt(0), varInt(767), varInt(hostBytes.length), hostBytes, portBytes, varInt(1)]);
       socket.write(Buffer.concat([varInt(packet.length), packet, Buffer.from([1, 0])]));
     });
@@ -56,12 +57,23 @@ function ping({ host, port }, timeout = 4000) {
     });
   });
 }
+async function pingRoute(address) {
+  const targets = await endpoints(address);
+  const deadline = Date.now() + 6000;
+  for (const target of targets) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+    const result = await ping(target, Math.min(4000, left), address.host);
+    if (result.state === 'online') return result;
+  }
+  return { state: 'unknown', checkedAt: Date.now(), message: 'Статус недоступен' };
+}
 async function status(server) {
   const key = `${server.address.host}:${server.address.port}`;
   const prev = cache.get(key);
   if (prev && Date.now() - prev.checkedAt < 20000) return prev;
   if (pending.has(key)) return pending.get(key);
-  const task = ping(server.address).then(result => { cache.set(key, result); return result; }).finally(() => pending.delete(key));
+  const task = pingRoute(server.address).then(result => { cache.set(key, result); return result; }).finally(() => pending.delete(key));
   pending.set(key, task); return task;
 }
 module.exports = { ping, status, iconData };

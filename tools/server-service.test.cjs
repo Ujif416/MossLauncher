@@ -44,5 +44,11 @@ test('server task installs exact runtime, prevents double play, cancels before l
   offline = true; servers.play(id); await waitFor(() => events.at(-1).state === 'error' && events.at(-1).message.includes('GitHub'));
   assert.equal(launches.length, 1); assert.equal(refreshes, 4);
   offline=false;t.mock.method(auth,'getSelectedAccount',async()=>({username:'Fixture'}));
-  assert.equal(servers.play(id).started,true);await waitFor(()=>launches.length===2);exitGame({code:0});await waitFor(()=>events.at(-1).state==='idle');
+  t.mock.method(catalog, 'get', () => ({ ...s, address: { host: 'test.millida.host', port: 25565 } }));
+  t.mock.method(require('../src/main/settings'), 'getSettings', () => ({ gameDir: root, ['serverRoute.' + id]: 'pl' }));
+  assert.equal(servers.play(id).started, true);
+  await waitFor(() => launches.length === 2);
+  assert.equal(launches[1].options.directConnect, 'test.pl.millida.host');
+  exitGame({ code: 0 });
+  await waitFor(() => events.at(-1).state === 'idle');
 });

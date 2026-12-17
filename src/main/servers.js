@@ -5,6 +5,7 @@ const catalog = require('./server-catalog');
 const synchronizer = require('./server-sync');
 const serverChangelog = require('./server-changelog');
 const serverStatus = require('./server-status');
+const { selectedRoute } = require('./server-routes');
 const mc = require('./minecraft');
 const java = require('./java');
 const auth = require('./auth');
@@ -25,7 +26,8 @@ async function list() {
     let installedRevision = null;
     try { installedRevision = synchronizer.readState(dirs(s.id))?.packRevision || null; } catch {}
     return {
-      id: s.id, name: s.name, description: s.description, address: s.address, minecraft: s.minecraft, loader: s.loader,
+      id: s.id, name: s.name, description: s.description, minecraft: s.minecraft, loader: s.loader,
+      ...selectedRoute(s, settings.getSettings()),
       packRevision: s.packRevision || null,
       installedRevision,
       hasUpdate: !!(installedRevision && s.packRevision && installedRevision !== s.packRevision),
@@ -58,7 +60,9 @@ async function changelog(id) {
     history,
   };
 }
-async function status(id) { return serverStatus.status(catalog.get(id)); }
+async function status(id) {
+  return serverStatus.status(selectedRoute(catalog.get(id), settings.getSettings()));
+}
 function folder(id) { catalog.get(id); const p = dirs(id); catalog.noLinks(p.game); fs.mkdirSync(p.game, { recursive: true }); return p.game; }
 function mods(id) {
   catalog.get(id); const dir = path.join(dirs(id).game, 'mods'); catalog.noLinks(dir);
@@ -112,7 +116,9 @@ async function run(id, controller) {
   await synchronizer.sync(server, files, p, { signal, onProgress: progress('pack') });
   signal.throwIfAborted();
   update(id, { state: 'starting', stage: 'launch', done: 0, total: 0, message: 'Запуск Minecraft и подключение к серверу' });
-  const address = server.address.host + (server.address.port === 25565 ? '' : ':' + server.address.port);
+  // Quick Play handles SRV itself. Keep the virtual host for the proxy handshake.
+  const { host, port } = selectedRoute(server, preferences).address;
+  const address = host + (port === 25565 ? '' : ':' + port);
   const watch = require('./crash-analyzer').watchStartup(report => {
     update(id, { state: 'running', earlyError: true, message: report.title + '. Закройте окно ошибки Minecraft.' });
     emit('earlyFailure', { serverId: id, versionId, ...report });
