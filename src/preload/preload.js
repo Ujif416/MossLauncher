@@ -49,6 +49,7 @@ const moss = {
     launch: (opts) => invoke(IPC.LAUNCH_GAME, opts),
     stop: (id) => invoke(IPC.STOP_GAME, id),
     status: () => invoke(IPC.GAME_STATUS),
+    playtime: () => invoke(IPC.PLAYTIME),
   },
   java: {
     detect: () => invoke(IPC.DETECT_JAVA),

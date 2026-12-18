@@ -46,6 +46,11 @@ function createWindow() {
   });
 
   win.loadURL(START_URL);
+  // External links belong in the system browser, never in the privileged launcher window.
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url !== START_URL) event.preventDefault();
+  });
+  win.webContents.on('will-attach-webview', event => event.preventDefault());
   attachWindow(win);
 
   win.once('ready-to-show', () => {
@@ -107,6 +112,7 @@ if (!gotLock) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
+  app.on('before-quit', () => require('./minecraft').playtime.save());
 }
 
 module.exports = { createWindow, START_URL };

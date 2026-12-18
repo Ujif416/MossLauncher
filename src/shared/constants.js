@@ -109,6 +109,7 @@ const IPC = {
   LAUNCH_GAME: 'game:launch',
   STOP_GAME: 'game:stop',
   GAME_STATUS: 'game:status',
+  PLAYTIME: 'game:playtime',
   // java
   DETECT_JAVA: 'java:detect',
   INSTALL_JAVA: 'java:install',

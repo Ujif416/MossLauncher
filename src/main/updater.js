@@ -151,6 +151,27 @@ function parseChecksumForFile(text, fileName) {
   return null;
 }
 
+// The renderer can select an offered version, never a download URL or an expected hash.
+async function installChecked(settings, requested, onProgress) {
+  const release = await checkForUpdates(settings);
+  if (!release.updateAvailable || !release.asset || release.latestVersion !== requested?.latestVersion ||
+      release.repo !== requested.repo || release.asset.name !== requested.asset?.name ||
+      release.portable !== requested.portable) {
+    throw Error('Выпуск изменился. Проверьте обновления ещё раз.');
+  }
+  if (official(release.repo)) {
+    const version = release.latestVersion;
+    const name = 'MossLauncher-' + (release.portable ? 'Portable' : 'Setup') + '-' + version + '-x64.exe';
+    const base = 'https://github.com/' + OFFICIAL + '/releases/download/v' + version + '/';
+    if (!/^\d+\.\d+\.\d+$/.test(version) || release.asset.name !== name ||
+        release.asset.url !== base + name ||
+        (release.checksumAsset && release.checksumAsset.url !== base + 'SHA256SUMS.txt')) {
+      throw Error('Адрес выпуска MossLauncher не прошёл проверку.');
+    }
+  }
+  return downloadAndInstall(release, onProgress);
+}
+
 async function downloadAndInstall(updateInfo, onProgress = () => {}) {
   if (!updateInfo?.asset?.url || !updateInfo?.asset?.name) {
     throw new Error('В релизе не найден исполняемый файл (.exe) для Windows.');
@@ -191,8 +212,11 @@ async function downloadAndInstall(updateInfo, onProgress = () => {}) {
   }
 
   // Запускаем NSIS-установщик и мягко закрываем лаунчер
-  const child = spawn(dest, [], { detached: true, stdio: 'ignore' });
-  child.unref();
+  await new Promise((resolve, reject) => {
+    const child = spawn(dest, [], { detached: true, stdio: 'ignore' });
+    child.once('error', reject);
+    child.once('spawn', () => { child.unref(); resolve(); });
+  });
   setTimeout(() => {
     try { app.quit(); } catch {}
   }, 600);
@@ -205,6 +229,7 @@ module.exports = {
   pickReleaseAsset,
   parseChecksumForFile,
   checkForUpdates,
+  installChecked,
   downloadAndInstall,
   currentAppVersion,
   isPortableBuild,

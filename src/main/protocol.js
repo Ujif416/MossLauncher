@@ -66,6 +66,12 @@ function handle(rendererDir, assetsDir) {
       }
       filePath = path.resolve(base, rel);
       if (!isInside(base, filePath)) return new Response('Forbidden', { status: 403 });
+      if (base === assetsDir && /^trade\/[a-z0-9_]+\.png$/.test(rel)) {
+        try {
+          const bytes = await require('./trade-art').loadCover(rel.slice(6), filePath);
+          return new Response(bytes, { headers: { 'Content-Type': 'image/png' } });
+        } catch { return new Response('Cover unavailable', { status: 404 }); }
+      }
     }
 
     try {

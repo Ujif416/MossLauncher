@@ -81,9 +81,24 @@ function request(urlStr, { method = 'GET', headers = {}, body = null, timeout = 
         // Redirects
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           if (redirectCount >= 5) { res.resume(); return reject(new Error('Too many redirects')); }
-          const next = new URL(res.headers.location, urlStr).toString();
           res.resume();
-          return resolve(request(next, { method: method === 'POST' && res.statusCode !== 307 && res.statusCode !== 308 ? 'GET' : method, headers, body, timeout, redirectCount: redirectCount + 1 }));
+          let next;
+          try { next = new URL(res.headers.location, urlStr); }
+          catch { return reject(new Error('Invalid redirect')); }
+          if (urlObj.protocol === 'https:' && next.protocol !== 'https:') return reject(new Error('Insecure redirect'));
+          const toGet = method === 'POST' && res.statusCode !== 307 && res.statusCode !== 308;
+          const nextHeaders = { ...headers };
+          if (next.origin !== urlObj.origin) {
+            if (body && !toGet) return reject(new Error('Cross-site request body redirect'));
+            for (const key of Object.keys(nextHeaders)) {
+              if (/^(authorization|proxy-authorization|cookie|x-api-key)$/i.test(key)) delete nextHeaders[key];
+            }
+          }
+          if (toGet) for (const key of Object.keys(nextHeaders)) {
+            if (/^(content-type|content-length)$/i.test(key)) delete nextHeaders[key];
+          }
+          return resolve(request(next.href, { method: toGet ? 'GET' : method, headers: nextHeaders,
+            body: toGet ? null : body, timeout, redirectCount: redirectCount + 1 }));
         }
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
@@ -157,7 +172,11 @@ async function downloadFileOnce(urlStr, dest, { size = null, sha1 = null, sha256
           if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
             res.resume();
             if (redirects > 5) return reject(new Error('Too many redirects'));
-            return doGet(new URL(res.headers.location, u).toString(), redirects + 1);
+            let next;
+            try { next = new URL(res.headers.location, u); }
+            catch { return reject(new Error('Invalid redirect')); }
+            if (urlObj.protocol === 'https:' && next.protocol !== 'https:') return reject(new Error('Insecure redirect'));
+            return doGet(next.href, redirects + 1);
           }
           if (res.statusCode !== 200) { res.resume(); return reject(new Error(`HTTP ${res.statusCode} for ${u}`)); }
           if (onProgress) {

@@ -25,9 +25,9 @@ async function main() {
     console.log(`${name}: ${(fs.statSync(file).size / 1048576).toFixed(1)} MiB`);
   }
   fs.writeFileSync(path.join(destination, 'SHA256SUMS.txt'), sums.join('\n') + '\n');
-  for (const name of ['README-RU.txt', 'THIRD-PARTY-NOTICES.txt']) {
-    fs.copyFileSync(path.join(root, 'distribution', name), path.join(destination, name));
-  }
+  const readme = fs.readFileSync(path.join(root, 'distribution', 'README-RU.txt'), 'utf8');
+  fs.writeFileSync(path.join(destination, 'README-RU.txt'), readme.replaceAll('{{version}}', version));
+  fs.copyFileSync(path.join(root, 'distribution', 'THIRD-PARTY-NOTICES.txt'), path.join(destination, 'THIRD-PARTY-NOTICES.txt'));
   fs.copyFileSync(path.join(root, 'TEST-REPORT.md'), path.join(destination, 'TEST-REPORT.md'));
   console.log('Release files and SHA-256 checksums prepared.');
 }

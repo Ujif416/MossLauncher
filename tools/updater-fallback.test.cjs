@@ -3,6 +3,24 @@ const assert=require('node:assert/strict');
 const net=require('../src/main/net');
 const updater=require('../src/main/updater');
 const settings={updateRepo:'Ujif416/MossLauncher'};
+test('installation refreshes official metadata and ignores renderer-supplied link and checksum', async t=>{
+  const version='99.0.0', repo=settings.updateRepo, portable=updater.isPortableBuild();
+  const name='MossLauncher-'+(portable?'Portable':'Setup')+'-'+version+'-x64.exe';
+  const url='https://github.com/'+repo+'/releases/download/v'+version+'/'+name;
+  const hash='c'.repeat(64);
+  const data={tag_name:'v'+version,assets:[{name,browser_download_url:url,digest:'sha256:'+hash}]};
+  t.mock.method(net,'fetchJson',async()=>data);
+  const download=t.mock.method(net,'downloadFile',async()=>{throw Error('offline test');});
+  const request={repo,latestVersion:version,portable,asset:{name,url:'https://example.org/a.exe',sha256:'f'.repeat(64)}};
+  await assert.rejects(updater.installChecked(settings,request),/offline test/);
+  assert.equal(download.mock.calls[0].arguments[0],url);
+  assert.ok(download.mock.calls.every(c=>c.arguments[2].sha256===hash));
+  const before=download.mock.callCount();
+  await assert.rejects(updater.installChecked(settings,{...request,latestVersion:'1.0.1'}),/изменился/);
+  data.assets[0].browser_download_url='https://example.org/'+name;
+  await assert.rejects(updater.installChecked(settings,request),/Адрес выпуска/);
+  assert.equal(download.mock.callCount(),before);
+});
 const manifest=['Setup','Portable'].map((k,i)=>String(i+1).repeat(64)+'  MossLauncher-'+k+'-1.0.19-x64.exe').join('\r\n');
 function offline(t,body=manifest,status=403){
   t.mock.method(net,'fetchJson',async()=>{throw Object.assign(Error('quota'),{status});});

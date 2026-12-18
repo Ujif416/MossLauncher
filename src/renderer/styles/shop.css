@@ -1,0 +1,87 @@
+.game-clock:not([hidden]), .game-clock span, .shop-top, .shop-search, .shop-line, .shop-actions, .shop-filters {
+  display: flex; align-items: center;
+}
+.game-clock {
+  margin-right: 20px; font-size: 12px; color: var(--text-dim); gap: 9px;
+  -webkit-app-region: no-drag; cursor: help;
+}
+.game-clock img { width: 15px; opacity: .8; }
+.game-clock span { gap: 7px; }
+.game-clock strong { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; }
+.game-clock.is-playing span:first-of-type strong { color: var(--accent-soft); }
+.shell:not(.rail-collapsed) .rail__logo { font-size: 16px; gap: 8px; }
+.game-clock span + span { margin-left: 6px; padding-left: 15px; border-left: 1px solid var(--border); }
+.shop-page { max-width: 1440px; margin: auto; padding: 26px clamp(22px, 2.6vw, 42px) 42px; }
+.shop-top { gap: 12px; margin-bottom: 20px; }
+.shop-top h2 { font-size: 25px; letter-spacing: -.8px; }
+.shop-count { font-size: 13px; color: var(--text-dim); margin-right: auto; }
+.shop-top select, .shop-search {
+  height: 38px; border-radius: 11px; background: var(--surface); color: var(--text-dim);
+  border: 1px solid var(--border-soft); padding: 0 12px; font: inherit; font-size: 13px;
+}
+.shop-top select { cursor: pointer; color-scheme: dark; }
+.shop-search { gap: 9px; width: clamp(165px, 18vw, 265px); }
+.shop-search:focus-within, .shop-top select:focus { border-color: var(--accent); }
+.shop-search img { width: 17px; opacity: .72; }
+.shop-search input { font: inherit; background: none; color: var(--text); border: none; outline: none; width: 100%; }
+.shop-search input::placeholder { color: var(--text-muted); }
+.shop-banner {
+  background: linear-gradient(90deg, #0e1c1dfc, #102223c9 32%, transparent 76%),
+    url('../assets/trade/grove.jpg') center 53% / cover;
+  padding: 26px 32px; border-radius: 19px; border: 1px solid #ffffff1a;
+}
+.shop-kicker { color: var(--accent-soft); text-transform: uppercase; font-weight: 700; font-size: 11px; letter-spacing: .16em; }
+.shop-banner h1 { margin: 6px 0; font-size: clamp(30px, 2.85vw, 43px); letter-spacing: -.04em; font-weight: 700; }
+.shop-banner p { font-size: 14px; color: #d3ded5; }
+.shop-filters { flex-wrap: wrap; gap: 5px; margin: 19px 0; }
+.shop-filters button { font: inherit; font-size: 13px; font-weight: 550; padding: 8px 12px;
+  color: var(--text-dim); border-radius: 10px; transition: background .15s; }
+.shop-filters button:hover { background: var(--surface-hover); }
+.shop-filters [aria-pressed=true] { color: #182318; background: var(--accent); }
+.shop-filters [aria-pressed=true]:hover { background: var(--accent-soft); }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,205px),1fr)); gap: 16px; }
+.shop-card { max-width: 310px; text-align: left; color: var(--text); background: var(--surface);
+  display: flex; flex-direction: column; border-radius: 17px; overflow: hidden;
+  border: 1px solid var(--border-soft); transition: border-color .2s, background .2s; }
+.shop-card:hover, .shop-card:focus-visible { background: var(--surface-hover); border-color: var(--accent-dim); }
+.shop-frame { width: 100%; overflow: hidden; aspect-ratio: 1.32; background: #101c30; }
+.shop-art { width: 100%; height: 100%; display: block; object-fit: cover; }
+.shop-card .shop-art { transition: transform .24s; }
+.shop-card:hover .shop-art { transform: scale(1.035); }
+.shop-caption { width: 100%; padding: 13px 16px; }
+.shop-caption small { color: var(--text-muted); font-weight: 500; font-size: 12px; }
+.shop-caption strong { display: block; margin-top: 3px; font-size: 16px; letter-spacing: -.02em; }
+.shop-line { margin-top: 12px; justify-content: space-between; font-size: 16px; color: var(--accent-soft); font-weight: 700; }
+.shop-line img { width: 18px; opacity: .7; }
+.shop-empty { grid-column: 1/-1; text-align: center; padding: 48px; }
+.shop-empty h3 { margin-bottom: 20px; }
+.shop-modal { color: var(--text); background: var(--bg-elevated); border: 1px solid var(--border); padding: 0;
+  border-radius: 22px; width: min(810px, 92vw); margin: auto; box-shadow: 0 24px 80px #0007; }
+.shop-modal::backdrop { background: #040c0bd1; backdrop-filter: blur(7px); }
+.shop-detail { display: grid; grid-template-columns: 43% 1fr; position: relative; }
+.shop-detail > .shop-art { background: #101b2c; object-fit: contain; }
+.shop-info { padding: 36px 30px 16px; }
+.shop-info h2 { margin: 10px 0; font-size: 27px; letter-spacing: -.03em; }
+.shop-info p { line-height: 1.48; font-size: 14px; color: var(--text-dim); }
+.shop-cost { margin: 15px 0; font-weight: 700; font-size: 23px; color: var(--accent-soft); }
+.shop-instruction { padding: 14px 16px; border-radius: 12px; background: var(--surface); }
+.shop-instruction p { margin-top: 5px; font-size: 13px; }
+.shop-instruction strong { color: var(--accent-soft); user-select: text; }
+.shop-actions { gap: 10px; margin-top: 19px; }
+.shop-actions button:first-child { flex: 1; }
+.shop-help { font-size: 12px; color: var(--text-dim); margin-top: 10px; min-height: 18px; }
+.shop-close { position: absolute; right: 12px; top: 12px; padding: 8px; border-radius: 9px; }
+.shop-close:hover { background: var(--surface-hover); }
+.shop-close img { display: block; width: 18px; }
+@media (max-width: 1180px) {
+  .shop-filters button { padding: 8px 9px; font-size: 12px; }
+  .shop-grid { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
+  .shop-caption { padding: 12px; }
+  .shop-caption strong { font-size: 14px; }
+}
+@media (max-height: 750px) {
+  .rail .rail__item { height: 35px; }
+  .rail .rail__foot { padding-top: 8px; margin-top: 5px; }
+  .shop-page { padding-top: 16px; }
+  .shop-banner { padding: 20px 24px; }
+}

@@ -15,6 +15,8 @@ import { modpacksView } from './views/modpacks.js';
 import { serversView } from './views/servers.js';
 import { startGreetings } from './greetings.js';
 import { identityView } from './views/identity.js';
+import { shopView } from './views/shop.js';
+import { mountPlaytime } from './ui/playtime.js';
 import { accountsView } from './views/accounts.js';
 import { settingsView } from './views/settings.js';
 import { logsView } from './views/logs.js';
@@ -30,6 +32,7 @@ const VIEWS = {
   horizon: horizonView,
   screenshots: screenshotsView,
   identity: identityView,
+  shop: shopView,
   accounts: accountsView,
   settings: settingsView,
   logs: logsView,
@@ -38,6 +41,7 @@ const VIEWS = {
 const NAV = [
   { id: 'home', icon: 'home', title: 'Главная' },
   { id: 'identity', icon: 'leaf', title: 'Профиль' },
+  { id: 'shop', icon: 'heart', title: 'Магазин' },
   { id: 'versions', icon: 'instances', title: 'Версии' },
   { id: 'mods', icon: 'mods', title: 'Моды' },
   { id: 'modpacks', icon: 'archive', title: 'Сборки' },
@@ -80,6 +84,7 @@ async function boot() {
   renderView(appState.state.currentView || 'home');
   subscribeToMain();
   wireTitlebar();
+  mountPlaytime();
 
   // Моды и сборки подтягиваем после первой отрисовки, чтобы UI появился сразу.
   refreshEnvironment().catch((e) => appState.toast(e.message, 'error', 'Не удалось загрузить данные'));

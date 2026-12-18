@@ -283,6 +283,7 @@ function register(window) {
 
   // ---------- launch ----------
   ipcMain.handle(IPC.GAME_STATUS, () => ({ running: mc.runningVersions() }));
+  ipcMain.handle(IPC.PLAYTIME, async () => mc.playtime.snapshot(await auth.getSelectedAccount()));
 
   ipcMain.handle(IPC.LAUNCH_GAME, async (_e, opts = {}) => launchVersion(opts));
 
@@ -427,7 +428,7 @@ function register(window) {
 
   // ---------- updater ----------
   wrap(IPC.CHECK_LAUNCHER_UPDATE, () => updater.checkForUpdates(settingsMod.getSettings()), 'updater');
-  wrap(IPC.INSTALL_LAUNCHER_UPDATE, (_e, info) => updater.downloadAndInstall(info, (p) => {
+  wrap(IPC.INSTALL_LAUNCHER_UPDATE, (_e, info) => updater.installChecked(settingsMod.getSettings(), info, (p) => {
     send(EVENTS.UPDATE_PROGRESS, p);
   }), 'updater');
 

@@ -2,6 +2,7 @@ import { el, asset } from '../ui-utils.js';
 import { appState } from '../app-state.js';
 import { accountHead } from '../account-head.js';
 import { button } from '../ui/components.js';
+import { profileClock } from '../ui/playtime.js';
 
 const specimens = [
   ['frost','Иней орбиты','Ледяной'],['ember','Ядро вспышки','Магматический'],
@@ -30,6 +31,7 @@ const copy=str=>txt('p',str);
 
 export function identityView(container){
   const root=box('page');
+  const clock=profileClock();
   container.append(root);
   let page=0, guest=false, model, stopped=false, busy=false, sample=-1, request=0, dirty=false;
   const account=()=>appState.state.accounts.find(a=>a.uuid===appState.state.selectedAccount);
@@ -160,18 +162,20 @@ export function identityView(container){
       linked(p).length>1&&act('Отвязать выбранного',()=>change('unlink')));
   }
   function render(){
+    clock.stop();
     const p=model.profile,a=account();
     const hide=guest&&p?.visibility!=='public';
     const header=box('between',txt('h2','Профиль Moss'),p&&act(guest?'Вернуться к себе':'Глазами гостя',()=>{guest=!guest;go(0);},'ghost'));
     if(!a||memberKey(a)!==model.account){
       root.replaceChildren(cover(null,null),box('card',txt('h2','Выберите персонажа'),copy('Добавьте аккаунт Minecraft или выберите существующий.'),accountsButton()));return;
     }
-    if(!p){root.replaceChildren(header,cover(a,null),box('grid',welcome(a),album({samples:{}})));return;}
+    if(!p){clock.start();root.replaceChildren(header,cover(a,null),clock.node,box('grid',welcome(a),album({samples:{}})));return;}
     root.replaceChildren(header,cover(hide?null:primary(p),p,hide));
     if(guest){
       root.append(!hide&&p.showBadges&&p.pins.length?showcase(p):box('card',copy(hide?'Посетителям доступно только имя.':'Нет опубликованных значков.')));return;
     }
     root.append(box('tabs',pages.map((t,i)=>el('button',{className:page===i?'current':'',onClick:()=>go(i)},t))));
+    if(page===0){clock.start();root.append(clock.node);}
     if(page===0) root.append(box('grid',box('column',album(p),timeline(p,3)),box('column',showcase(p),box('card',sub('Мои миры'),txt('h2','Серверы Moss'),
       box('line',art('focus'),box('details',txt('strong','Arcanum & Machina'),copy(Object.keys(p.earned).length+' из 5 достижений'))),
       box('line',art('ancient_sample'),box('details',txt('strong','Create Skybound'),copy('Достижения в разработке'))),serverButton()))));
@@ -184,5 +188,5 @@ export function identityView(container){
   const off=appState.subscribe(s=>{if(selected!==s.selectedAccount){selected=s.selectedAccount;guest=dirty=false;sample=-1;page=0;load();}});
   const stop=window.moss.identity.onChange(id=>{if(model?.profile?.id===id)load();});
   load();
-  return {unmount(){stopped=true;off();stop();}};
+  return {unmount(){stopped=true;off();stop();clock.stop();}};
 }

@@ -27,6 +27,7 @@ const AdmZip = require('adm-zip');
 
 let manifestCache = { at: 0, data: null };
 const gameProcesses = new Map(); // key: versionId → proc
+const playtime = require('./playtime').createPlaytime(path.join(PATHS.userData, 'playtime.json'));
 
 // ---------------------------------------------------------------- manifest
 async function getVersionManifest(force = false) {
@@ -524,6 +525,7 @@ async function launch(id, settings, account, onLog = () => {}, options = {}) {
     windowsHide: true,
   });
   gameProcesses.set(processKey, proc);
+  playtime.track(proc, account, options);
   proc.stdout.on('data', (d) => onLog(d.toString()));
   if (options.observeStdout) proc.stdout.on('data', options.observeStdout);
   proc.stderr.on('data', (d) => onLog(d.toString()));
@@ -556,7 +558,7 @@ async function removeVersion(id, settings) {
 
 module.exports = {
   listVersions, listInstalled, installVersion, launch, stop,
-  runningVersions, removeVersion, gameDirs,
+  runningVersions, removeVersion, gameDirs, playtime,
   installFabric, installQuilt, installForge, installNeoForge,
   artifactPath, libraryEntries, missingPatchedClient,
 };
