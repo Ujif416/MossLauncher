@@ -5,7 +5,7 @@ const catalog = require('./server-catalog');
 const synchronizer = require('./server-sync');
 const serverChangelog = require('./server-changelog');
 const serverStatus = require('./server-status');
-const { selectedRoute } = require('./server-routes');
+const { selectedRoute, resolveRoute } = require('./server-routes');
 const mc = require('./minecraft');
 const java = require('./java');
 const auth = require('./auth');
@@ -61,7 +61,8 @@ async function changelog(id) {
   };
 }
 async function status(id) {
-  return serverStatus.status(selectedRoute(catalog.get(id), settings.getSettings()));
+  const choice = await resolveRoute(catalog.get(id), settings.getSettings(), serverStatus.status);
+  return { ...(choice.status || await serverStatus.status(choice)), address: choice.address };
 }
 function folder(id) { catalog.get(id); const p = dirs(id); catalog.noLinks(p.game); fs.mkdirSync(p.game, { recursive: true }); return p.game; }
 function mods(id) {
@@ -115,9 +116,11 @@ async function run(id, controller) {
   if (!runtimeReady(server, s)) throw new Error('Установка требуемой версии NeoForge не завершена');
   await synchronizer.sync(server, files, p, { signal, onProgress: progress('pack') });
   signal.throwIfAborted();
-  update(id, { state: 'starting', stage: 'launch', done: 0, total: 0, message: 'Запуск Minecraft и подключение к серверу' });
+  update(id, { stage: 'route', message: 'Выбор маршрута подключения', done: 0, total: 0 });
+  const { host, port } = (await resolveRoute(server, preferences, target => serverStatus.status(target, true))).address;
+  signal.throwIfAborted();
+  update(id, { state: 'starting', stage: 'launch', launchHost: host, done: 0, total: 0, message: 'Запуск Minecraft и подключение к серверу' });
   // Quick Play handles SRV itself. Keep the virtual host for the proxy handshake.
-  const { host, port } = selectedRoute(server, preferences).address;
   const address = host + (port === 25565 ? '' : ':' + port);
   const watch = require('./crash-analyzer').watchStartup(report => {
     update(id, { state: 'running', earlyError: true, message: report.title + '. Закройте окно ошибки Minecraft.' });
@@ -133,7 +136,7 @@ async function run(id, controller) {
   const result = await mc.launch(versionId, s, account, line => {
     failure = watch(line);
     emit('log', { serverId: id, versionId, line });
-    if (line.startsWith('[moss] process started')) update(id, { state: 'running', message: 'Minecraft запущен', done: 0, total: 0 });
+    if (line.startsWith('[moss] process started')) update(id, { state: 'running', message: 'Minecraft запущен · ' + address, done: 0, total: 0 });
   }, { serverId: id, instanceDir: p.game, directConnect: address, signal, observeStdout });
   update(id, { earlyError: false, state: result.code === 0 || signal.aborted ? 'idle' : 'error', message: result.code === 0 || signal.aborted ? 'Игра закрыта' : `Игра завершилась с кодом ${result.code}. Подробности на вкладке «Логи».`, done: 0, total: 0 });
   if (result.code !== 0 && !signal.aborted && !failure) emit('exit', { id, versionId, code: result.code, instanceDir: p.game });
@@ -142,7 +145,7 @@ function play(id) {
   catalog.get(id);
   if (tasks.has(id)) return { started: false, state: states.get(id) };
   const controller = new AbortController(); tasks.set(id, controller);
-  update(id, { earlyError: false, state: 'preparing', stage: 'account', message: 'Проверка аккаунта', done: 0, total: 0, errorCode: null, cancelling: false });
+  update(id, { earlyError: false, state: 'preparing', stage: 'account', launchHost: null, message: 'Проверка аккаунта', done: 0, total: 0, errorCode: null, cancelling: false });
   run(id, controller).catch(e => {
     tasks.delete(id);
     const description = require('./errors').describe(e);

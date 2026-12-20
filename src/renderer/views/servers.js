@@ -30,13 +30,10 @@ export function serversView(container) {
     let saving = false;
     let busy = false;
     const formatAddress = ({ host, port }) => port === 25565 ? host : host + ':' + port;
-    const address = el('span', {}, formatAddress(server.address));
-    // A regional default should appear only once in the list.
-    const defaultRegion = ['msk', 'pl'].find(key => server.routes?.[key]
-      && formatAddress(server.routes[key]) === formatAddress(server.routes.auto));
-    if (route === 'auto' && defaultRegion) route = defaultRegion;
+    const address = el('span', {}, formatAddress(route === 'auto' && server.routes?.main || server.address));
     const selector = selectInput(route, [
-      ...defaultRegion ? [] : [{ value: 'auto', label: 'По умолчанию' }],
+      { value: 'auto', label: 'Авто' },
+      { value: 'main', label: 'Основной' },
       { value: 'msk', label: 'Москва' },
       { value: 'pl', label: 'Варшава' },
     ], { className: 'server-card__route', onChange: changeRoute });
@@ -54,7 +51,7 @@ export function serversView(container) {
         await window.moss.settings.set(patch);
         appState.update({ settings: { ...appState.state.settings, ...patch } });
         route = next;
-        put(address, formatAddress(server.routes[route]));
+        put(address, formatAddress(route === 'auto' ? server.routes.main : server.routes[route]));
         put(online, 'Проверка статуса…');
         online.classList.remove('server-card__online--up');
       } catch (error) {
@@ -114,6 +111,7 @@ export function serversView(container) {
       update(s) {
         if (s.updatedAt && s.updatedAt < lastTime) return; lastTime = s.updatedAt || lastTime;
         busy = ['preparing', 'starting', 'running'].includes(s.state) || !!s.cancelling;
+        if (busy && route === 'auto' && s.launchHost) put(address, s.launchHost);
         selector.disabled = play.disabled = busy || saving;
         cancel.style.visibility = busy ? 'visible' : 'hidden'; cancel.disabled = !!s.cancelling;
         put(cancel, s.state === 'running' ? 'Закрыть игру' : 'Отменить');
@@ -133,6 +131,7 @@ export function serversView(container) {
         const request = ++generation;
         const s = await window.moss.servers.status(server.id).catch(() => ({ state: 'unknown' }));
         if (disposed || generation !== request) return;
+        if (route === 'auto' && s.address && !busy) put(address, formatAddress(s.address));
         const latency = Number.isFinite(s.latencyMs) ? ` · ${s.latencyMs} мс` : '';
         put(online, s.state === 'online' ? `Онлайн · ${s.playersOnline ?? '—'} / ${s.playersMax ?? '—'}${latency}` : 'Статус недоступен');
         online.classList.toggle('server-card__online--up', s.state === 'online');

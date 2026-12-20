@@ -3,7 +3,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
 const released = process.argv.includes('--release');
-const source = released ? path.join(root, 'release', require('../package.json').version, 'win-unpacked/resources/app.asar') : root;
+const source = process.argv.includes('--routes-test') ? path.join(root, 'exports/Arcanum-Routes/launcher/win-unpacked/resources/app.asar') : released ? path.join(root, 'release', require('../package.json').version, 'win-unpacked/resources/app.asar') : root;
 const fixture = fs.mkdtempSync(path.join(root, 'build', 'servers-check-')); app.setPath('userData', path.join(fixture, 'user-data'));
 const report = path.join(root, 'build', released ? 'servers-release-check.log' : 'servers-check.log'); fs.writeFileSync(report, '');
 const log = s => { fs.appendFileSync(report, s + '\n'); console.log(s); };
@@ -40,15 +40,16 @@ app.whenReady().then(async () => {
   if (bundled.servers.some(s => s.id === 'arcanum-machina')) {
     const card = 'document.querySelector(\'.server-card[data-server-id="arcanum-machina"]\')';
     const region = card + '.querySelector(".server-card__route")';
-    assert.deepEqual(await js(`[...${region}.options].map(o => o.textContent)`), ['Москва', 'Варшава']);
-    assert.equal(await js(`${region}.value`), 'msk');
-    for (const key of ['pl', 'msk']) {
+    assert.deepEqual(await js(`[...${region}.options].map(o => o.textContent)`), ['Авто', 'Основной', 'Москва', 'Варшава']);
+    assert.equal(await js(`${region}.value`), 'auto');
+    for (const key of ['main', 'pl', 'msk', 'auto']) {
       await js(`${region}.value='${key}'; ${region}.dispatchEvent(new Event('change'))`);
-      await wait(`${card}.querySelector('.server-card__address').textContent.includes('arcanumandmachina.${key}.millida.host')`);
+      await wait(`${card}.querySelector('.server-card__address').textContent.includes('arcanumandmachina.${key==="main"||key==="auto"?"":key+"."}millida.host')`);
+      await wait(`!${region}.disabled`);
       assert.equal(load('main/settings').getSettings()['serverRoute.arcanum-machina'], key);
       assert.equal(load('main/settings').getSettings()['serverRoute.create-skybound'], 'pl');
     }
-    log('PASS Arcanum default Moscow, Warsaw, Moscow and separate settings');
+    log('PASS Arcanum default Auto, Warsaw, Moscow and separate settings');
     assert.deepEqual(await js(`[...document.querySelectorAll('.server-card')].map(card => card.dataset.serverId)`), bundled.servers.map(s => s.id));
     const publisher = load('main/pack-publish');
     let target;

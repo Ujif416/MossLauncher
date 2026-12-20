@@ -68,10 +68,10 @@ async function pingRoute(address) {
   }
   return { state: 'unknown', checkedAt: Date.now(), message: 'Статус недоступен' };
 }
-async function status(server) {
+async function status(server, fresh = false) {
   const key = `${server.address.host}:${server.address.port}`;
   const prev = cache.get(key);
-  if (prev && Date.now() - prev.checkedAt < 20000) return prev;
+  if (!fresh && prev && Date.now() - prev.checkedAt < 20000) return prev;
   if (pending.has(key)) return pending.get(key);
   const task = pingRoute(server.address).then(result => { cache.set(key, result); return result; }).finally(() => pending.delete(key));
   pending.set(key, task); return task;
