@@ -1,5 +1,5 @@
 import { el, asset, formatBytes, shortDate } from '../ui-utils.js';
-import { button, chip, modal, selectInput, textInput } from '../ui/components.js';
+import { button, chip, modal, selectInput, textInput, toggle } from '../ui/components.js';
 import { appState } from '../app-state.js';
 
 const STAGES = { account: 'Проверка аккаунта', manifest: 'Получение списка файлов', java: 'Подготовка Java 21', runtime: 'Подготовка Minecraft и NeoForge', libraries: 'Загрузка библиотек', natives: 'Подготовка библиотек', assetindex: 'Проверка ресурсов', assets: 'Загрузка ресурсов Minecraft', installer: 'Установка NeoForge', loader: 'Установка NeoForge', extract: 'Распаковка Java', verify: 'Проверка файлов сборки', download: 'Загрузка файлов', apply: 'Применение обновления', ready: 'Сборка готова', launch: 'Запуск Minecraft' };
@@ -40,11 +40,39 @@ export function serversView(container) {
     const routeField = server.routes?.msk
       ? el('label', { className: 'server-card__route-field' }, 'Подключение', selector)
       : null;
+    const moves = server.id === 'arcanum-machina'
+      ? toggle(appState.state.settings?.arcanumPunchyMoves === true, changeMoves) : null;
+    moves?.setAttribute('aria-label', 'Анимации от третьего лица · Punchy Moves');
+    const movesInfo = active => active
+      ? 'Punchy Moves и Fluid & Foolish · установка с Modrinth при запуске · F5 для смены вида'
+      : 'Punchy Moves и Fluid & Foolish · загрузка с Modrinth · 3 МБ';
+    const movesHint = moves && el('p', { className: 'muted', 'aria-live': 'polite' },
+      movesInfo(appState.state.settings?.arcanumPunchyMoves === true));
+    function lockControls() {
+      selector.disabled = play.disabled = busy || saving;
+      if (moves) moves.disabled = busy || saving;
+    }
+    async function changeMoves(enabled) {
+      saving = true;
+      lockControls();
+      try {
+        const patch = { arcanumPunchyMoves: enabled };
+        await window.moss.settings.set(patch);
+        appState.update({ settings: { ...appState.state.settings, ...patch } });
+        put(movesHint, enabled ? movesInfo(true) : 'При следующем запуске отключим анимации, установленные лаунчером.');
+      } catch (error) {
+        moves.setAttribute('aria-checked', String(!enabled));
+        appState.toast(error.message, 'error');
+      } finally {
+        saving = false;
+        lockControls();
+      }
+    }
     async function changeRoute() {
       const next = selector.value;
       if (saving || busy || !server.routes[next]) return;
       saving = true;
-      selector.disabled = play.disabled = true;
+      lockControls();
       generation++;
       try {
         const patch = { ['serverRoute.' + server.id]: next };
@@ -59,7 +87,7 @@ export function serversView(container) {
         appState.toast(error.message, 'error');
       } finally {
         saving = false;
-        selector.disabled = play.disabled = busy;
+        lockControls();
         if (!disposed) cards.get(server.id)?.refreshStatus();
       }
     }
@@ -98,6 +126,9 @@ export function serversView(container) {
           el('p', { className: 'server-card__version' }, `Minecraft ${server.minecraft} · NeoForge ${server.loader.version}`),
           revisionEl), online),
       el('div', { className: 'server-card__address muted' }, address, routeField),
+      moves && el('div', { className: 'server-card__moves' },
+        el('div', {}, el('strong', {}, 'Анимации от третьего лица'), movesHint),
+        moves),
       progress,
       el('div', { className: 'server-card__actions' },
         button('Моды', { variant: 'secondary', onClick: () => showMods(server) }),
@@ -112,7 +143,7 @@ export function serversView(container) {
         if (s.updatedAt && s.updatedAt < lastTime) return; lastTime = s.updatedAt || lastTime;
         busy = ['preparing', 'starting', 'running'].includes(s.state) || !!s.cancelling;
         if (busy && route === 'auto' && s.launchHost) put(address, s.launchHost);
-        selector.disabled = play.disabled = busy || saving;
+        lockControls();
         cancel.style.visibility = busy ? 'visible' : 'hidden'; cancel.disabled = !!s.cancelling;
         put(cancel, s.state === 'running' ? 'Закрыть игру' : 'Отменить');
         const value = s.total > 0 ? Math.max(0, Math.min(100, Math.floor(100 * (s.done || 0) / s.total))) : null;

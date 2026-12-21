@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const catalog = require('./server-catalog');
 const synchronizer = require('./server-sync');
+const punchyMoves = require('./punchy-moves');
 const serverChangelog = require('./server-changelog');
 const serverStatus = require('./server-status');
 const { selectedRoute, resolveRoute } = require('./server-routes');
@@ -116,6 +117,18 @@ async function run(id, controller) {
   if (!runtimeReady(server, s)) throw new Error('Установка требуемой версии NeoForge не завершена');
   await synchronizer.sync(server, files, p, { signal, onProgress: progress('pack') });
   signal.throwIfAborted();
+  if (id === 'arcanum-machina') {
+    const enabled = preferences.arcanumPunchyMoves === true;
+    const report = message => update(id, { stage: 'animations', part: 'optional', message, done: 0, total: 0 });
+    if (enabled) report('Проверка Punchy Moves и Fluid & Foolish');
+    try {
+      await punchyMoves.apply(server, p, enabled, { signal, progress: report });
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new Error('Punchy Moves · ' + error.message + (enabled ? '. Можно выключить анимации и повторить запуск.' : ''));
+    }
+    signal.throwIfAborted();
+  }
   update(id, { stage: 'route', message: 'Выбор маршрута подключения', done: 0, total: 0 });
   const { host, port } = (await resolveRoute(server, preferences, target => serverStatus.status(target, true))).address;
   signal.throwIfAborted();

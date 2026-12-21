@@ -3,7 +3,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
 const released = process.argv.includes('--release');
-const source = process.argv.includes('--routes-test') ? path.join(root, 'exports/Arcanum-Routes/launcher/win-unpacked/resources/app.asar') : released ? path.join(root, 'release', require('../package.json').version, 'win-unpacked/resources/app.asar') : root;
+const source = process.argv.includes('--moves-test') ? path.join(root, 'exports/Arcanum-Punchy-Moves/launcher/win-unpacked/resources/app.asar') : process.argv.includes('--routes-test') ? path.join(root, 'exports/Arcanum-Routes/launcher/win-unpacked/resources/app.asar') : released ? path.join(root, 'release', require('../package.json').version, 'win-unpacked/resources/app.asar') : root;
 const fixture = fs.mkdtempSync(path.join(root, 'build', 'servers-check-')); app.setPath('userData', path.join(fixture, 'user-data'));
 const report = path.join(root, 'build', released ? 'servers-release-check.log' : 'servers-check.log'); fs.writeFileSync(report, '');
 const log = s => { fs.appendFileSync(report, s + '\n'); console.log(s); };
@@ -50,6 +50,24 @@ app.whenReady().then(async () => {
       assert.equal(load('main/settings').getSettings()['serverRoute.create-skybound'], 'pl');
     }
     log('PASS Arcanum default Auto, Warsaw, Moscow and separate settings');
+    if (!process.argv.includes('--routes-test')) {
+      const moves = card + '.querySelector(".server-card__moves [role=switch]")';
+      assert.equal(await js('document.querySelectorAll(".server-card__moves").length'), 1);
+      assert.equal(await js(moves + '.getAttribute("aria-checked")'), 'false');
+      for (const active of [true, false]) {
+        await js(moves + '.click()');
+        await wait('!' + moves + '.disabled');
+        assert.equal(load('main/settings').getSettings().arcanumPunchyMoves, active);
+        assert.equal(await js(moves + '.getAttribute("aria-checked")'), String(active));
+        if (active && process.argv.includes('--moves-test')) {
+          await js(card + '.scrollIntoView({block:"center",behavior:"instant"})');
+          await sleep(550);
+          fs.writeFileSync(path.join(root, 'exports/Arcanum-Punchy-Moves/preview.png'),
+            (await w.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG());
+        }
+      }
+      log('PASS optional Punchy Moves switch is Arcanum only and persists both states');
+    }
     assert.deepEqual(await js(`[...document.querySelectorAll('.server-card')].map(card => card.dataset.serverId)`), bundled.servers.map(s => s.id));
     const publisher = load('main/pack-publish');
     let target;

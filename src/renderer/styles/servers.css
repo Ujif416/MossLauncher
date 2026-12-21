@@ -13,6 +13,10 @@
 .server-card__address { margin: 18px 0 4px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; overflow-wrap: anywhere; }
 .server-card__route-field { display: flex; align-items: center; gap: 10px; }
 .server-card__route { width: 140px; }
+.server-card__moves { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.server-card__moves strong { font-size: 14px; font-weight: 600; }
+.server-card__moves p { font-size: 13px; margin-top: 4px; }
+.server-card__moves .toggle { flex-shrink: 0; }
 .server-card__progress { height: 74px; padding-top: 12px; }
 .server-card__progress-head { display: flex; gap: 16px; align-items: center; height: 26px; }
 .server-card__message { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }

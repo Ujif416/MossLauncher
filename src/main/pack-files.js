@@ -21,6 +21,8 @@ function collectFiles(root) {
         continue;
       }
       if (!rel || !item.isFile()) continue;
+      // Optional downloads from Modrinth stay local, even when publishing a player's folder.
+      if (/^(mods\/punchy[-_]?moves.*\.jar|resourcepacks\/fluid\s*&\s*foolish.*\.zip)$/i.test(nextRel)) continue;
       catalogRules.safePath(nextRel);
       if (fs.statSync(full).size > 100 * 1024 ** 2) throw new Error(`Файл превышает лимит GitHub 100 МиБ: ${nextRel}`);
       const data = fs.readFileSync(full);
